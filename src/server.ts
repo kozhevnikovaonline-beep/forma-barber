@@ -144,7 +144,7 @@ const server = createServer(async (req, res) => {
     json(res, {error: 'Не удалось выполнить запрос. Попробуйте ещё раз'}, 500);
   }
 });
-server.listen(port, process.env.HOST || (demo && !publicUrl ? '127.0.0.1' : '0.0.0.0'), () => console.log('FORMA · http://localhost:' + port));
+server.listen(port, process.env.HOST || (demo && !publicUrl ? '127.0.0.1' : '0.0.0.0'), () => console.log('НЕФОРМАТ · http://localhost:' + port));
 if (bot) {
   const tick = () => void bot.processJobs().catch(() => console.error('Ошибка обработки очереди Telegram'));
   tick();

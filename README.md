@@ -1,4 +1,4 @@
-# FORMA Barber Club
+# НЕФОРМАТ · Барбершоп
 
 Telegram Mini App для записи в сеть барбершопов и отдельная CRM по адресу `/crm`. Название, филиалы, команда, тарифы и демонстрационный клиент вымышлены.
 
@@ -38,18 +38,18 @@ npm run dev
 
 ## Подключение Telegram
 
-1. В [@BotFather](https://t.me/BotFather) создайте бота командой `/newbot`. Название — **FORMA · Запись в барбершоп**. Вариант username — `forma_barber_club_bot`, если он свободен.
+1. В [@BotFather](https://t.me/BotFather) создайте бота командой `/newbot`. Название — **НЕФОРМАТ · Запись в барбершоп**. Вариант username — `neformat_barbershop_bot`, если он свободен.
 2. На сервере задайте `DEMO_MODE=false`, `BOT_TOKEN`, `PUBLIC_URL` (HTTPS, без пути), `TELEGRAM_WEBHOOK_SECRET` (от 16 символов, буквы/цифры/дефис/подчёркивание) и `CRM_ADMIN_IDS` (числовые Telegram ID администраторов через запятую). Токен и секрет храните в менеджере переменных хостинга.
 3. В BotFather настройте Main Mini App или кнопку меню с адресом `PUBLIC_URL`. Для проверки уведомлений откройте бота и нажмите «Старт», затем используйте кнопку **Записаться**. Команда `/crm` отправит кнопку CRM администратору.
 4. Установите webhook из локального терминала с уже заданными секретами:
 
 ```powershell
-$formaWebhook = @{
+$neformatWebhook = @{
   url = "$env:PUBLIC_URL/api/telegram"
   secret_token = $env:TELEGRAM_WEBHOOK_SECRET
   allowed_updates = @("message")
 } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$($env:BOT_TOKEN)/setWebhook" -ContentType "application/json" -Body $formaWebhook
+Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$($env:BOT_TOKEN)/setWebhook" -ContentType "application/json" -Body $neformatWebhook
 Invoke-RestMethod -Uri "https://api.telegram.org/bot$($env:BOT_TOKEN)/getWebhookInfo"
 ```
 

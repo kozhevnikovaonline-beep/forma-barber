@@ -112,8 +112,8 @@ function navigation() {
 }
 
 function header() {
-  return '<header class="top"><button class="brand" data-screen="home" aria-label="FORMA, главная"><span class="brand-mark">' + icon('scissors') +
-    '</span><span>FORMA<small>BARBER CLUB</small></span></button><div class="header-right">' +
+  return '<header class="top"><button class="brand" data-screen="home" aria-label="НЕФОРМАТ, главная"><span class="brand-mark">' + icon('scissors') +
+    '</span><span>НЕФОРМАТ<small>БАРБЕРШОП</small></span></button><div class="header-right">' +
     (crm ? '<span class="location">Панель управления</span>' : '<button class="location" data-action="location">' + icon('pin') + 'Москва</button><button class="avatar" data-screen="profile" aria-label="Личный кабинет">' +
       safe(data.profile.name.slice(0, 1).toUpperCase()) + '</button>') + '</div></header>';
 }
@@ -126,15 +126,15 @@ function serviceCard(item: typeof services[number]) {
 
 function home() {
   return `<section class="hero">
-    <div class="hero-inner"><span class="eyebrow hero-label"><i></i> МОСКВА · БАРБЕР-КЛУБ</span>
+    <div class="hero-inner"><span class="eyebrow hero-label"><i></i> МОСКВА · БАРБЕРШОП</span>
       <h1>СТРИЖКА<br>С <em>ХАРАКТЕРОМ.</em></h1>
       <p>Мужские стрижки, борода и уход.<br>Два филиала в центре Москвы.</p>
       <button class="primary" data-action="start">${icon('calendar')} Записаться на стрижку</button>
     </div>
-    <span class="hero-caption">FORMA BARBER CLUB</span>
+    <span class="hero-caption">НЕФОРМАТ · БАРБЕРШОП</span>
   </section>
   <div class="feature-row">
-    <button class="club-card" data-screen="profile"><span class="tile-icon">${icon('spark')}</span><span class="club-copy"><strong>FORMA CLUB</strong><small>Ваш баланс</small></span><span class="club-value">${data.profile.balance}<small>бонусов</small></span>${icon('right')}</button>
+    <button class="club-card" data-screen="profile"><span class="tile-icon">${icon('spark')}</span><span class="club-copy"><strong>Бонусы за визиты</strong><small>Ваш баланс</small></span><span class="club-value">${data.profile.balance}<small>бонусов</small></span>${icon('right')}</button>
     <button class="winter-card" data-action="winter"><span><span class="eyebrow">15 ДЕКАБРЯ — 10 ЯНВАРЯ</span><strong>Праздничные предложения</strong><small>12% бонусами · −10% на стрижку с бородой</small></span>${icon('right')}</button>
   </div>
   <section class="popular"><div class="section-head"><h2>Популярные услуги</h2><button class="text-button" data-screen="services">Весь каталог ${icon('right')}</button></div>
@@ -147,7 +147,7 @@ function catalog() {
       <h2>${item.name}</h2><p>${item.description}</p><small class="muted">${item.minutes} мин</small>
       <dl>${tiers.map((tier, index) => '<div><dt>' + tier + '</dt><dd>' + rub(item.prices[index]) + '</dd></div>').join('')}</dl>
       <button class="secondary" data-service="${item.id}">Выбрать услугу</button></article>`).join('')}</div>
-    <section class="panel promo" id="winter"><span class="eyebrow">15 ДЕКАБРЯ — 10 ЯНВАРЯ</span><h2>Новый год в FORMA</h2>
+    <section class="panel promo" id="winter"><span class="eyebrow">15 ДЕКАБРЯ — 10 ЯНВАРЯ</span><h2>Новый год в «НЕФОРМАТЕ»</h2>
     <p>12% бонусами за любой завершённый визит и скидка 10% на стрижку с бородой. Условия применяются автоматически по дате визита.</p>
     <button class="primary" data-service="combo">Выбрать стрижку с бородой</button></section>`;
 }
@@ -174,7 +174,7 @@ function visit(item: Booking, admin = false) {
 function profile() {
   const level = data.profile.visits >= 5 ? 'Постоянный · 10%' : data.profile.visits >= 2 ? 'Свой · 7%' : 'Участник · 5%';
   return `<section class="page-head"><span class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</span><h1>${safe(data.profile.name)}</h1></section>
-    <section class="panel membership"><span class="eyebrow">FORMA CLUB</span><h2>${data.profile.balance} бонусов</h2><p>${level} · ${data.profile.visits} завершённых визитов</p>
+    <section class="panel membership"><span class="eyebrow">Бонусы за визиты</span><h2>${data.profile.balance} бонусов</h2><p>${level} · ${data.profile.visits} завершённых визитов</p>
       <small>1 бонус = 1 ₽. Оплачивайте бонусами до 30% визита в любом филиале. Кешбэк начисляется после визита на оплаченную сумму.</small></section>
     <section class="popular"><div class="section-head"><h2>Мои записи</h2><button class="text-button" data-action="start">Новая запись</button></div>
       ${data.bookings.length ? data.bookings.map(item => visit(item)).join('') : '<div class="panel empty">Здесь появятся предстоящие визиты и история записей.</div>'}</section>`;
@@ -232,7 +232,7 @@ function booking() {
 }
 
 function crmPage() {
-  return `<section class="page-head"><span class="eyebrow">FORMA CRM</span><h1>Календарь записей</h1><p>Время визитов указано по Москве.</p></section>
+  return `<section class="page-head"><span class="eyebrow">НЕФОРМАТ CRM</span><h1>Календарь записей</h1><p>Время визитов указано по Москве.</p></section>
     <div class="crm-grid">${calendar(true)}<section>
     <div class="panel crm-filters"><label>Дата<input type="date" id="crm-date" value="${crmDate}"></label>
       <label>Филиал<select id="crm-branch"><option value="">Все филиалы</option>${branches.map(item => '<option value="' + item.id + '" ' + (crmBranch === item.id ? 'selected' : '') + '>' + item.name + '</option>').join('')}</select></label>
@@ -428,7 +428,7 @@ async function init() {
     if (repeat) start(undefined, repeat);
     else render();
   } catch (error) {
-    root.innerHTML = '<main class="main"><section class="panel empty" role="alert"><h1>FORMA</h1><p>' +
+    root.innerHTML = '<main class="main"><section class="panel empty" role="alert"><h1>НЕФОРМАТ</h1><p>' +
       safe(message(error)) + '</p><button class="primary" id="retry">Повторить</button></section></main>';
     document.querySelector('#retry')?.addEventListener('click', () => void init());
   }

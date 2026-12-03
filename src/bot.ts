@@ -8,7 +8,7 @@ export const visitTime = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', mont
 
 export function createBot(store: Store, config: BotConfig) {
   const button = (text: string, path = '/') => ({ inline_keyboard: [[{ text, web_app: { url: config.url + path } }]] });
-  async function send(chat: string, text: string, markup = button('Открыть FORMA')) {
+  async function send(chat: string, text: string, markup = button('Открыть НЕФОРМАТ')) {
     const response = await fetch('https://api.telegram.org/bot' + config.token + '/sendMessage', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({ chat_id: chat, text, reply_markup: markup }),
@@ -25,8 +25,8 @@ export function createBot(store: Store, config: BotConfig) {
     if (!['/start', '/book', '/crm', '/help'].includes(command)) return;
     store.customer({id, name: [message.from.first_name, message.from.last_name].filter(Boolean).join(' ').slice(0, 100)}, chat);
     const crm = command === '/crm' && config.admins.has(id);
-    const status = await send(chat, crm ? 'Календарь и записи сети FORMA.' :
-      'Добро пожаловать в FORMA. Выберите мастера и время в приложении. Здесь появятся подтверждение и напоминания о визите.',
+    const status = await send(chat, crm ? 'Календарь и записи барбершопа «НЕФОРМАТ».' :
+      'Добро пожаловать в барбершоп «НЕФОРМАТ». Выберите мастера и время в приложении. Здесь появятся подтверждение и напоминания о визите.',
       crm ? button('Открыть CRM', '/crm') : button('Записаться', '/?screen=booking'));
     if (status >= 400 && status !== 403) throw new Error('Telegram API: ' + status);
   }
@@ -51,7 +51,7 @@ export function createBot(store: Store, config: BotConfig) {
         const service = services.find(item => item.id === row.service)?.name ?? '';
         const master = masters.find(item => item.id === row.master)?.name ?? '';
         const address = branches.find(item => item.id === row.branch)?.address ?? '';
-        const labels: Record<string,string> = { confirmation: 'Запись подтверждена', day: 'Завтра ваш визит в FORMA', hour: 'До визита осталось два часа' };
+        const labels: Record<string,string> = { confirmation: 'Запись подтверждена', day: 'Завтра ваш визит в барбершоп «НЕФОРМАТ»', hour: 'До визита осталось два часа' };
         const returning = row.kind === 'return';
         const body = returning ? 'После стрижки прошло три недели. Хотите освежить форму?' :
           [labels[row.kind], visitTime.format(row.start) + ' (МСК)', service + ' · ' + master, address,
