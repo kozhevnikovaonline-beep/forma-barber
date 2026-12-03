@@ -1,6 +1,6 @@
 import {branches,rub,tiers,type Offer,type Service} from './catalog.js';
 import {escapeHtml} from './crm-view.js';
-import type {Access,Audit,Role,Wait,hourlyLoad} from './operations.js';
+import type {Access,Audit,Role,Wait,periodLoad} from './operations.js';
 import type {Team} from './schedule.js';
 
 export type CrmSettings = {access:Access;services:Service[];offers:Offer[];roles:Role[];audit:Audit[]};
@@ -86,10 +86,16 @@ export function waitList(rows:Wait[],team:Team,services:Service[]) {
     </article>`).join('') + '</div>' : '<div class="panel empty">Заявок на ожидание пока нет.</div>';
 }
 
-export function loadTable(rows:ReturnType<typeof hourlyLoad>) {
-  return rows.length ? '<div class="crm-stack">' + rows.map(row => `<section class="panel"><h2>${escapeHtml(row.name)}</h2>
-    ${row.values.length ? '<div class="load-hours">' + row.values.map(hour => `<div><span>${String(hour.hour).padStart(2,'0')}:00</span>
+export function loadTable(report:ReturnType<typeof periodLoad>) {
+  const duration = (minutes:number) => Math.floor(minutes / 60) + ' ч' + (minutes % 60 ? ' ' + minutes % 60 + ' мин' : '');
+  return report.rows.length ? `<div class="crm-stack"><section class="crm-metrics" aria-label="Итого за период">
+    <div class="panel"><span>Дней в периоде</span><strong>${report.days}</strong></div>
+    <div class="panel"><span>Занято по записям</span><strong>${duration(report.booked)}</strong></div>
+    <div class="panel"><span>По рабочему графику</span><strong>${duration(report.scheduled)}</strong></div>
+    </section>` + report.rows.map((row,index) => `<section class="panel"><h2>${escapeHtml(row.name)}</h2>
+    <p class="muted">Занято ${duration(row.booked)} · по графику ${duration(row.scheduled)}</p>
+    ${report.hourly[index]?.values.length ? '<div class="load-hours">' + report.hourly[index].values.map(hour => `<div><span>${String(hour.hour).padStart(2,'0')}:00</span>
       <meter min="0" max="${Math.max(hour.scheduled,hour.booked,1)}" value="${hour.booked}" aria-label="Минут занято в ${hour.hour}:00"></meter>
-      <small>${hour.booked} / ${hour.scheduled} мин</small></div>`).join('') + '</div>' : '<p>Смены и записей на эту дату нет.</p>'}</section>`).join('') + '</div>' :
+      <small>${hour.booked} / ${hour.scheduled} мин</small></div>`).join('') + '</div>' : ''}</section>`).join('') + '</div>' :
     '<div class="panel empty">Нет мастеров по этому фильтру.</div>';
 }

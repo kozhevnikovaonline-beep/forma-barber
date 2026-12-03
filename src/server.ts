@@ -4,7 +4,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { dirname, extname, resolve } from 'node:path';
 import { branches, dateKey, DAY, tiers, timestamp } from './catalog.js';
 import { ScheduleError, validDay, type Team } from './schedule.js';
-import {allows,demoOccupancy,editOffer,editRole,editService,hourlyLoad,log,type Access,type Attendance,type Contact} from './operations.js';
+import {allows,demoOccupancyForPeriod,editOffer,editRole,editService,loadPeriod,log,periodLoad,type Access,type Attendance,type Contact} from './operations.js';
 import { crmSummary, sampleHistory } from './crm-summary.js';
 import { verifyInitData, equal, type Identity } from './telegram-auth.js';
 import { AppError, openStore, type Booking } from './store.js';
@@ -231,20 +231,21 @@ const server = createServer(async (req, res) => {
           return json(res,access.role === 'master' ? {...summary,clients:[]} : summary);
         }
         if (method === 'GET' && (route === '/api/crm/bookings' || route === '/api/crm/load')) {
+          const scheduleLoad = route === '/api/crm/load';
           const date = url.searchParams.get('date') ?? '';
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(timestamp(date)) || dateKey(timestamp(date)) !== date) throw new AppError(400, 'Выберите дату');
+          const period = scheduleLoad ? loadPeriod(url.searchParams.get('from') ?? date,url.searchParams.get('to') ?? date) : loadPeriod(date,date);
           const branch = url.searchParams.get('branch') ?? '';
           if (branch && !branches.some(item => item.id === branch)) throw new AppError(400, 'Выберите филиал');
-          const start = timestamp(date);
-          const rows = store.db.prepare(`SELECT * FROM bookings WHERE start>=? AND start<? AND (?='' OR branch=?)
+          const rows = store.db.prepare(`SELECT * FROM bookings WHERE end>? AND start<? AND (?='' OR branch=?)
             AND (?='' OR customer=? OR instr(customer,? || ':')=1)
-            ORDER BY start`).all(start,start + DAY,branch,branch,scope,scope,scope) as Booking[];
+            ORDER BY start`).all(period.start,period.end,branch,branch,scope,scope,scope) as Booking[];
           const available = rows.filter(row => allows(access,row));
-          if (route === '/api/crm/load') {
+          if (scheduleLoad) {
             const filtered = {...allowedTeam,masters:allowedTeam.masters.filter(item => !branch || item.branch === branch)};
-            return json(res,hourlyLoad(filtered,demo ? [...available,...demoOccupancy(filtered,date,now)] : available,date));
+            const report = periodLoad(filtered,demo ? [...available,...demoOccupancyForPeriod(filtered,period,now)] : available,period);
+            return json(res,url.searchParams.has('from') || url.searchParams.has('to') ? report : report.hourly);
           }
-          return json(res,available);
+          return json(res,available.filter(row => row.start >= period.start));
         }
         if (method === 'POST' && route === '/api/crm/status') {
           const input = await body(req);

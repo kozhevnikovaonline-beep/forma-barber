@@ -2,7 +2,7 @@ import { dateKey, DAY, discountOffer, quote, timestamp } from './catalog.js';
 import { addMaster, configureShift, demoBusy, enumerateSlots, initialTeam, personName, type Team } from './schedule.js';
 import { crmSummary, sampleHistory } from './crm-summary.js';
 import type { Booking } from './store.js';
-import {contact,demoOccupancy,editOffer,editRole,editService,emptyContact,hourlyLoad,initialOperations,log,waitRequest,type Access,type Contact,type Operations} from './operations.js';
+import {contact,demoOccupancyForPeriod,editOffer,editRole,editService,emptyContact,initialOperations,loadPeriod,log,periodLoad,waitRequest,type Access,type Contact,type Operations} from './operations.js';
 
 const storageKey = 'forma-pages-v1';
 const name = 'Александр';
@@ -71,9 +71,11 @@ function handle(path: string, payload?: object): unknown {
   }
   if (route === '/api/crm/load') {
     const date = params.get('date') ?? '';
+    const period = loadPeriod(params.get('from') ?? date,params.get('to') ?? date);
     const branch = params.get('branch');
     const filtered = {...state.team,masters:state.team.masters.filter(item => !branch || item.branch === branch)};
-    return hourlyLoad(filtered,[...state.bookings.filter(row => dateKey(row.start) === date),...demoOccupancy(filtered,date,now)],date);
+    const report = periodLoad(filtered,[...state.bookings,...demoOccupancyForPeriod(filtered,period,now)],period);
+    return params.has('from') || params.has('to') ? report : report.hourly;
   }
   if (route === '/api/wait' && input) {
     const row = waitRequest(ops,state.team,{id:'demo',name},input,crypto.randomUUID(),now);

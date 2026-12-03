@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {dateKey,DAY,timestamp} from '../dist/catalog.js';
 import {createBot} from '../dist/bot.js';
 import {demoApi} from '../dist/browser-demo.js';
-import {allows,editOffer,editRole,editService,hourlyLoad,initialOperations} from '../dist/operations.js';
+import {allows,editOffer,editRole,editService,hourlyLoad,initialOperations,loadPeriod,periodLoad} from '../dist/operations.js';
 import {initialTeam} from '../dist/schedule.js';
 import {openStore} from '../dist/store.js';
 
@@ -88,6 +88,28 @@ test('hourly loading accounts for overlap, and assigned roles restrict branch or
   assert.deepEqual(rows[0].values.slice(0,2),[{hour:10,scheduled:60,booked:15},{hour:11,scheduled:60,booked:30}]);
 });
 
+test('load report includes both dates, counts shifts without breaks and merges overlapping reservations', () => {
+  const team = initialTeam();
+  team.masters = team.masters.slice(0,1);
+  const shift = {open:'10:00',close:'18:00',breakStart:'13:00',breakEnd:'14:00'};
+  team.cycles = {anton:{anchor:'2026-12-30',shift}};
+  team.dates = {anton:{'2026-12-31':null,'2027-01-02':shift}};
+  const period = loadPeriod('2026-12-30','2027-01-03');
+  const visit = (day,from,to,status='confirmed') => ({master:'anton',start:timestamp(day,from),end:timestamp(day,to),status});
+  const bookings = [
+    visit('2026-12-30','10:00','11:00'),
+    visit('2026-12-30','10:30','11:30'),
+    visit('2027-01-02','15:00','16:00','cancelled'),
+    visit('2027-01-03','15:00','16:00','completed'),
+    visit('2027-01-04','15:00','16:00','completed'),
+  ];
+  const report = periodLoad(team,bookings,period);
+  assert.deepEqual(report,{days:5,scheduled:3*7*60,booked:150,rows:[{name:'Антон Волков',scheduled:3*7*60,booked:150}],hourly:[]});
+  const single = periodLoad(team,bookings,loadPeriod('2026-12-30','2026-12-30'));
+  assert.equal(single.hourly[0].values.reduce((sum,hour) => sum + hour.booked,0),90);
+  assert.throws(() => loadPeriod('2027-01-03','2026-12-30'),{status:400});
+});
+
 test('browser CRM edits a service and offer in the same data used by online booking', async t => {
   const values = new Map();
   Object.defineProperty(globalThis,'location',{value:{origin:'https://example.invalid'},configurable:true});
@@ -105,4 +127,8 @@ test('browser CRM edits a service and offer in the same data used by online book
   const history = await demoApi('/api/crm/summary');
   assert.ok(history.clients.every(client => client.city && client.username));
   assert.ok((await demoApi('/api/crm/settings')).audit.length >= 4);
+  const report = await demoApi('/api/crm/load?' + new URLSearchParams({from:app.today,to:dateKey(timestamp(app.today) + 89 * DAY),branch:'center'}));
+  assert.equal(report.days,90);
+  assert.ok(report.scheduled > report.booked);
+  assert.equal(report.rows.length,2);
 });

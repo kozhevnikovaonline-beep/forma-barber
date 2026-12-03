@@ -4,7 +4,7 @@ import type { Master, Team } from './schedule.js';
 import type { crmSummary } from './crm-summary.js';
 import { crmBookingForm, crmClients, crmInsights, crmMasters, crmSchedule, escapeHtml, shiftValues } from './crm-view.js';
 import { journal,loadTable,offerEditor,permissions,roleName,serviceEditor,waitList,type CrmSettings } from './crm-operations.js';
-import type { Attendance,Contact,Wait,hourlyLoad } from './operations.js';
+import type { Attendance,Contact,Wait,periodLoad } from './operations.js';
 
 type NativeButton = {
   setText(text: string): void; show(): void; hide(): void; enable(): void; disable(): void;
@@ -85,7 +85,10 @@ let insights:ReturnType<typeof crmSummary> | undefined;
 let moving:Booking | undefined;
 let settings:CrmSettings | undefined;
 let crmWait:Wait[] = [];
-let crmLoad:ReturnType<typeof hourlyLoad> = [];
+let crmLoad:ReturnType<typeof periodLoad> | undefined;
+let loadFrom = '';
+let loadTo = '';
+let loadError = '';
 
 const icons: Record<string, string> = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -105,7 +108,7 @@ const safe = (value: string) => value.replace(/[&<>"']/g, char => ({'&':'&amp;',
 const formatter = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('ru-RU', {...options, timeZone: 'Europe/Moscow'});
 const clock = formatter({hour:'2-digit',minute:'2-digit'});
 const fullDate = formatter({day:'numeric',month:'long',weekday:'short'});
-const monthDate = formatter({month:'long',year:'numeric'});
+const monthDate = formatter({month:'long'});
 const pickedMaster = () => data.masters.find(item => item.id === master)!;
 const activeServices = () => data.services.filter(item => item.active !== false);
 const pickedService = () => activeServices().find(item => item.id === service) ?? activeServices()[0];
@@ -260,7 +263,7 @@ function calendar(admin = false) {
       (unavailable ? ', нет свободных окон' : '') + '" ' + (day === chosen ? 'aria-pressed="true" ' : 'aria-pressed="false" ') +
       (!admin && (day < data.today || day > data.last) ? 'disabled' : '') + '>' + Number(day.slice(-2)) + '</button>');
   }
-  return `<section class="panel calendar"><div class="calendar-head"><h2>${monthDate.format(first)}</h2><div>
+  return `<section class="panel calendar"><div class="calendar-head"><h2>${monthDate.format(first)} ${visibleMonth.slice(0,4)}</h2><div>
     <button class="square" aria-label="Предыдущий месяц" data-month="${previous}" ${!admin && month <= data.today.slice(0, 7) ? 'disabled' : ''}>${icon('left')}</button>
     <button class="square" aria-label="Следующий месяц" data-month="${next}" ${!admin && month >= data.last.slice(0, 7) ? 'disabled' : ''}>${icon('right')}</button></div></div>
     <div class="days">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(item => '<small>' + item + '</small>').join('')}${days.join('')}</div>
@@ -311,14 +314,26 @@ function booking() {
       </aside></div>`;
 }
 
+function branchFilter() {
+  return settings?.access.role !== 'master' ? '<label>Филиал<select id="crm-branch" name="branch">' +
+      (settings?.access.role !== 'admin' ? '<option value="">Все филиалы</option>' : '') +
+      branches.filter(item => settings?.access.role !== 'admin' || item.id === settings.access.branch)
+        .map(item => '<option value="' + item.id + '" ' + (crmBranch === item.id ? 'selected' : '') + '>' + item.name + '</option>').join('') + '</select></label>' : '';
+}
+
 function crmFilters(showDate:boolean, showBranch:boolean) {
   return `<div class="panel crm-filters">
     ${showDate ? '<label>Дата<input type="date" id="crm-date" value="' + crmDate + '"></label>' : ''}
-    ${showBranch && settings?.access.role !== 'master' ? '<label>Филиал<select id="crm-branch">' +
-      (settings?.access.role !== 'admin' ? '<option value="">Все филиалы</option>' : '') +
-      branches.filter(item => settings?.access.role !== 'admin' || item.id === settings.access.branch)
-        .map(item => '<option value="' + item.id + '" ' + (crmBranch === item.id ? 'selected' : '') + '>' + item.name + '</option>').join('') + '</select></label>' : ''}
+    ${showBranch ? branchFilter() : ''}
     <button class="secondary" data-action="crm-refresh">Обновить</button></div>`;
+}
+
+function loadFilters() {
+  return `<form id="load-filters" class="panel crm-filters">
+    <label>С<input type="date" name="from" value="${safe(loadFrom)}" required></label>
+    <label>По<input type="date" name="to" value="${safe(loadTo)}" required></label>
+    ${branchFilter()}<button class="primary" type="submit">Показать</button>
+    <button class="secondary" type="button" data-action="load-month">Текущий месяц</button></form>`;
 }
 
 function crmContent(section:ReturnType<typeof currentCrmSection>['id']) {
@@ -332,7 +347,7 @@ function crmContent(section:ReturnType<typeof currentCrmSection>['id']) {
   if (section === 'roles') return permissions(settings,team);
   if (section === 'journal') return crmFilters(false,false) + journal(settings.audit);
   if (section === 'wait') return crmFilters(false,false) + waitList(crmWait,team,settings.services);
-  if (section === 'load') return crmFilters(true,true) + loadTable(crmLoad);
+  if (section === 'load') return loadFilters() + (loadError ? '<div class="panel error" role="alert">' + safe(loadError) + '</div>' : crmLoad ? loadTable(crmLoad) : '');
   if (section === 'masters') return crmMasters(team,activeMaster,settings.access.role === 'admin' ? settings.access.branch : undefined);
   if (section === 'schedule') {
     if (!team.masters.length) return '<div class="panel empty">Сначала добавьте мастера.</div>';
@@ -437,11 +452,12 @@ async function loadCrm() {
       api<ReturnType<typeof crmSummary>>('/api/crm/summary?' + new URLSearchParams({branch:crmBranch})),
       api<CrmSettings>('/api/crm/settings'),
       api<Wait[]>('/api/crm/wait'),
-      api<ReturnType<typeof hourlyLoad>>('/api/crm/load?' + new URLSearchParams({date:crmDate,branch:crmBranch})),
+      api<ReturnType<typeof periodLoad>>('/api/crm/load?' + new URLSearchParams({from:loadFrom,to:loadTo,branch:crmBranch}))
+        .then(report => ({report,error:''})).catch(error => ({report:undefined,error:message(error)})),
     ]);
     if (version === crmVersion) {
       crmRows = rows; team = configuration; insights = summary; data.masters = configuration.masters;
-      settings = nextSettings; crmWait = waitData; crmLoad = load; data.services = settings.services;
+      settings = nextSettings; crmWait = waitData; crmLoad = load.report; loadError = load.error; data.services = settings.services;
       if (settings.access.role === 'admin') crmBranch = settings.access.branch;
       if (!configuration.masters.some(item => item.id === activeMaster)) activeMaster = configuration.masters[0]?.id ?? '';
     }
@@ -673,6 +689,14 @@ const actions: Record<string, () => void> = {
   confirm: () => void reserve(),
   'retry-slots': () => void loadSlots(),
   'crm-refresh': () => void loadCrm(),
+  'load-month': () => {
+    loadFrom = data.today.slice(0,7) + '-01';
+    const next = dateKey(timestamp(loadFrom) + 32 * DAY).slice(0,7) + '-01';
+    loadTo = dateKey(timestamp(next) - DAY);
+    const form = root.querySelector<HTMLFormElement>('#load-filters');
+    crmBranch = String(form ? new FormData(form).get('branch') ?? crmBranch : crmBranch);
+    void loadCrm();
+  },
   'stop-move': () => { moving = undefined; render(); },
   dismiss: () => { notice = ''; render(); },
 };
@@ -720,7 +744,8 @@ root.addEventListener('change', event => {
   if (input.id === 'service') { service = input.value; resetSelection(); render(); }
   if (input.id === 'spend') { spend = input.checked; key = ''; render(); }
   if (input.id === 'crm-date' && input.value) { crmDate = input.value; crmMonth = crmDate.slice(0, 7); void loadCrm(); }
-  if (input.id === 'crm-branch') { crmBranch = input.value; void loadCrm(); }
+  if (input.id === 'crm-branch' && input.form?.id !== 'load-filters') { crmBranch = input.value; void loadCrm(); }
+  if (input.form?.id === 'load-filters') (input.form.elements.namedItem('to') as HTMLInputElement).setCustomValidity('');
   if (input.id === 'schedule-master') { activeMaster = input.value; render(); }
   const form = input.form;
   if (form?.id === 'manual-booking') {
@@ -742,6 +767,20 @@ root.addEventListener('input',event => {
 root.addEventListener('submit', event => {
   event.preventDefault();
   const form = event.target as HTMLFormElement;
+  if (form.id === 'load-filters') {
+    const values = new FormData(form);
+    const from = String(values.get('from') ?? '');
+    const to = String(values.get('to') ?? '');
+    if (from > to) {
+      const end = form.elements.namedItem('to') as HTMLInputElement;
+      end.setCustomValidity('Дата окончания должна быть не раньше даты начала');
+      end.reportValidity();
+      return;
+    }
+    loadFrom = from; loadTo = to; crmBranch = String(values.get('branch') ?? crmBranch);
+    void loadCrm();
+    return;
+  }
   if (form.id === 'crm-key') {
     crmKey = String(new FormData(form).get('key') ?? '');
     sessionStorage.setItem('forma-crm-key', crmKey);
@@ -771,6 +810,7 @@ async function init() {
     date = (query.get('repeat') ? dateKey(timestamp(data.today) + DAY) : data.today);
     month = date.slice(0, 7);
     crmDate = data.today;
+    loadFrom = data.today; loadTo = data.today;
     crmMonth = crmDate.slice(0, 7);
     if (crm) { void loadCrm(); return; }
     const repeat = data.bookings.find(item => item.id === query.get('repeat'));

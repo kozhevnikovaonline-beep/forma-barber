@@ -109,21 +109,84 @@ export function waitRequest(state:Operations,team:Team,identity:{id:string;name:
   return row;
 }
 
-export function hourlyLoad(team:Team,bookings:{master:string;start:number;end:number;status:string}[],day:string) {
+type LoadBooking = {master:string;start:number;end:number;status:string};
+const timeOverlap = (start:number,end:number,a:number,b:number) => Math.max(0,Math.min(end,b)-Math.max(start,a));
+
+export function hourlyLoad(team:Team,bookings:LoadBooking[],day:string) {
   const hours = Array.from({length:24},(_,index) => timestamp(day) + index * 3_600_000);
-  const overlap = (start:number,end:number,a:number,b:number) => Math.max(0,Math.min(end,b)-Math.max(start,a));
   return team.masters.map(master => {
     const shift = shiftOn(team,master.id,day);
     const visits = bookings.filter(row => row.master === master.id && !['cancelled','no_show'].includes(row.status));
     const values = hours.map((start,hour) => {
       const end = start + 3_600_000;
-      const scheduled = shift ? overlap(start,end,timestamp(day,shift.open),timestamp(day,shift.close)) -
-        (shift.breakStart ? overlap(start,end,timestamp(day,shift.breakStart),timestamp(day,shift.breakEnd)) : 0) : 0;
-      const booked = visits.reduce((sum,row) => sum + overlap(start,end,row.start,row.end),0);
+      const scheduled = shift ? timeOverlap(start,end,timestamp(day,shift.open),timestamp(day,shift.close)) -
+        (shift.breakStart ? timeOverlap(start,end,timestamp(day,shift.breakStart),timestamp(day,shift.breakEnd)) : 0) : 0;
+      const booked = visits.reduce((sum,row) => sum + timeOverlap(start,end,row.start,row.end),0);
       return {hour,scheduled:Math.round(scheduled/60_000),booked:Math.round(booked/60_000)};
     }).filter(hour => hour.scheduled || hour.booked);
     return {name:master.name,values};
   });
+}
+
+export function loadPeriod(from:unknown,to:unknown) {
+  if (!validDay(from) || !validDay(to) || from > to) throw new ScheduleError(400,'Укажите период: дата начала должна быть не позже даты окончания');
+  const start = timestamp(from);
+  const end = timestamp(to) + DAY;
+  return {from,to,start,end,days:(end-start)/DAY};
+}
+
+export function demoOccupancyForPeriod(team:Team,period:ReturnType<typeof loadPeriod>,now:number) {
+  const start = Math.max(period.start,timestamp(dateKey(now)));
+  const end = Math.min(period.end,timestamp(dateKey(now + 15 * DAY)));
+  const rows:LoadBooking[] = [];
+  for (let day = start; day < end; day += DAY) rows.push(...demoOccupancy(team,dateKey(day),now));
+  return rows;
+}
+
+export function periodLoad(team:Team,bookings:LoadBooking[],period:ReturnType<typeof loadPeriod>) {
+  const repeating:Team = {...team,dates:{}};
+  const minutes = (value:string) => Number(value.slice(0,2)) * 60 + Number(value.slice(3));
+  const shiftMinutes = (configuration:Team,master:string,day:string) => {
+    const shift = shiftOn(configuration,master,day);
+    return shift ? minutes(shift.close) - minutes(shift.open) -
+      (shift.breakStart ? minutes(shift.breakEnd) - minutes(shift.breakStart) : 0) : 0;
+  };
+  const byMaster = new Map<string,LoadBooking[]>();
+  const merged:LoadBooking[] = [];
+  for (const booking of bookings) {
+    if (!['confirmed','completed'].includes(booking.status) || booking.end <= period.start || booking.start >= period.end) continue;
+    const rows = byMaster.get(booking.master) ?? [];
+    rows.push(booking);
+    byMaster.set(booking.master,rows);
+  }
+  const rows = team.masters.map(master => {
+    const cycleLength = team.cycles?.[master.id] ? 4 : 7;
+    const pattern = Array.from({length:Math.min(cycleLength,period.days)},(_,index) => shiftMinutes(repeating,master.id,dateKey(period.start + index * DAY)));
+    let scheduled = pattern.reduce((sum,value) => sum + value,0) * Math.floor(period.days / cycleLength) +
+      pattern.slice(0,period.days % cycleLength).reduce((sum,value) => sum + value,0);
+    for (const day of Object.keys(team.dates[master.id] ?? {})) {
+      if (day >= period.from && day <= period.to) scheduled += shiftMinutes(team,master.id,day) - shiftMinutes(repeating,master.id,day);
+    }
+    // Merge overlaps so an actual demo booking and a simulated block never count the same minute twice.
+    let booked = 0;
+    let lastEnd = period.start;
+    for (const row of (byMaster.get(master.id) ?? []).sort((a,b) => a.start-b.start)) {
+      const end = Math.min(period.end,row.end);
+      const start = Math.max(period.start,row.start,lastEnd);
+      if (end > start) {
+        booked += end-start;
+        if (period.days === 1) merged.push({...row,start,end});
+      }
+      lastEnd = Math.max(lastEnd,end);
+    }
+    return {name:master.name,scheduled,booked:Math.round(booked / 60_000)};
+  });
+  return {
+    rows,days:period.days,
+    scheduled:rows.reduce((sum,row) => sum + row.scheduled,0),
+    booked:rows.reduce((sum,row) => sum + row.booked,0),
+    hourly:period.days === 1 ? hourlyLoad(team,merged,period.from) : [],
+  };
 }
 
 export function demoOccupancy(team:Team,day:string,now:number) {
