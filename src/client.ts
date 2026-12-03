@@ -2,7 +2,7 @@ import { branches, dateKey, DAY, priceLines, quote, rub, services, tiers, timest
 import type { Booking } from './store.js';
 import type { Master, Team } from './schedule.js';
 import type { crmSummary } from './crm-summary.js';
-import { crmControls, crmInsights, escapeHtml, shiftValues } from './crm-view.js';
+import { crmBookingForm, crmClients, crmInsights, crmMasters, crmSchedule, escapeHtml, shiftValues } from './crm-view.js';
 
 type NativeButton = {
   setText(text: string): void; show(): void; hide(): void; enable(): void; disable(): void;
@@ -21,6 +21,14 @@ type Telegram = {
   onEvent?(event: string, callback: () => void): void;
 };
 type Screen = 'home' | 'services' | 'booking' | 'profile';
+const crmSections = [
+  {id:'appointments',label:'Записи',title:'Календарь записей',icon:'calendar'},
+  {id:'schedule',label:'Графики',title:'Графики мастеров',icon:'clock'},
+  {id:'masters',label:'Мастера',title:'Мастера',icon:'scissors'},
+  {id:'clients',label:'Клиенты',title:'Клиенты',icon:'user'},
+  {id:'analytics',label:'Аналитика',title:'Аналитика',icon:'chart'},
+] as const;
+const currentCrmSection = () => crmSections.find(section => '#crm-' + section.id === location.hash) ?? crmSections[0];
 type Slot = {start: number; end:number; status: 'past' | 'busy' | 'free'};
 type Bootstrap = { demo: boolean; today: string; last: string; masters:Master[]; profile: {name: string; balance: number; visits: number}; bookings: Booking[] };
 
@@ -75,6 +83,7 @@ const icons: Record<string, string> = {
   spark: '<path d="m12 2 2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7Z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>',
   check: '<path d="m4 12 5 5L20 6"/>',
+  chart: '<path d="M4 4v16h16M8 16v-4m4 4V8m4 8v-6m4 6V5"/>',
 };
 const icon = (name: string) => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>';
 const safe = (value: string) => value.replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char] ?? char));
@@ -264,18 +273,47 @@ function booking() {
       </aside></div>`;
 }
 
+function crmFilters(showDate:boolean, showBranch:boolean) {
+  return `<div class="panel crm-filters">
+    ${showDate ? '<label>Дата<input type="date" id="crm-date" value="' + crmDate + '"></label>' : ''}
+    ${showBranch ? '<label>Филиал<select id="crm-branch"><option value="">Все филиалы</option>' +
+      branches.map(item => '<option value="' + item.id + '" ' + (crmBranch === item.id ? 'selected' : '') + '>' + item.name + '</option>').join('') + '</select></label>' : ''}
+    <button class="secondary" data-action="crm-refresh">Обновить</button></div>`;
+}
+
+function crmContent(section:ReturnType<typeof currentCrmSection>['id']) {
+  if (crmLoading) return '<div class="panel empty" role="status">Загружаем данные…</div>';
+  if (crmError) return '<div class="panel error" role="alert">' + safe(crmError) +
+    (data.demo ? '<form id="crm-key"><label>Ключ демонстрационной CRM<input type="password" name="key" required></label><button class="secondary">Войти</button></form>' : '') +
+    '<button class="text-button" data-action="crm-refresh">Повторить</button></div>';
+  if (!team || !insights) return '';
+  if (section === 'masters') return crmMasters(team,activeMaster);
+  if (section === 'schedule') return '<div class="crm-grid">' + calendar(true) +
+    '<div>' + crmFilters(true,false) + crmSchedule(team,activeMaster,crmDate) + '</div></div>';
+  if (section === 'clients') return crmFilters(false,true) + crmClients(insights,data.demo);
+  if (section === 'analytics') return crmFilters(false,true) + crmInsights(insights,data.demo);
+  return '<div class="crm-grid">' + calendar(true) + '<section>' + crmFilters(true,true) +
+    crmBookingForm(team,activeMaster,crmDate,moving,data.today,data.last) +
+    (crmRows.length ? crmRows.map(item => visit(item,true)).join('') : '<div class="panel empty">На выбранную дату записей нет.</div>') +
+    '</section></div>';
+}
+
 function crmPage() {
-  return `<section class="page-head"><span class="eyebrow">НЕФОРМАТ CRM</span><h1>Календарь записей</h1><p>Время визитов указано по Москве.</p></section>
-    <div class="crm-grid">${calendar(true)}<section>
-    <div class="panel crm-filters"><label>Дата<input type="date" id="crm-date" value="${crmDate}"></label>
-      <label>Филиал<select id="crm-branch"><option value="">Все филиалы</option>${branches.map(item => '<option value="' + item.id + '" ' + (crmBranch === item.id ? 'selected' : '') + '>' + item.name + '</option>').join('')}</select></label>
-      <button class="secondary" data-action="crm-refresh">Обновить</button></div>
-    ${crmLoading ? '<div class="panel empty" role="status">Загружаем записи…</div>' :
-      crmError ? '<div class="panel error" role="alert">' + safe(crmError) + (data.demo ? '<form id="crm-key"><label>Ключ демонстрационной CRM<input type="password" name="key" required></label><button class="secondary">Войти</button></form>' : '') + '</div>' :
-      crmRows.length ? crmRows.map(item => visit(item, true)).join('') : '<div class="panel empty">На выбранную дату записей нет.</div>'}
-    ${data.demo ? '<p class="muted"><a href="' + homeUrl + '">Клиентская часть</a> · демо показывает записи этого браузера</p>' : ''}</section></div>
-    ${!crmLoading && !crmError && team ? crmControls(team,activeMaster,crmDate,moving,data.today,data.last) : ''}
-    ${!crmLoading && !crmError && insights ? crmInsights(insights,data.demo) : ''}`;
+  const section = currentCrmSection();
+  const links = crmSections.map(item => '<a href="#crm-' + item.id + '" ' +
+    (section.id === item.id ? 'aria-current="page"' : '') + '>' + icon(item.icon) + item.label + '</a>').join('');
+  return `<div class="crm-layout">
+    <aside class="crm-sidebar"><nav aria-label="Разделы CRM">${links}</nav>
+      ${data.demo ? '<a class="crm-exit" href="' + homeUrl + '">Клиентское приложение</a>' : ''}</aside>
+    <div class="crm-workspace"><header class="page-head crm-heading"><span class="eyebrow">НЕФОРМАТ CRM</span>
+      <h1 id="crm-heading" tabindex="-1">${section.title}</h1>
+      ${section.id === 'appointments' || section.id === 'schedule' ? '<p>Время указано по Москве.</p>' : ''}</header>
+    ${noticeBanner()}${crmContent(section.id)}</div></div>`;
+}
+
+function noticeBanner() {
+  return notice ? '<div class="notice" role="status">' + safe(notice) +
+    '<button data-action="dismiss" aria-label="Закрыть сообщение">×</button></div>' : '';
 }
 
 function native() {
@@ -291,8 +329,8 @@ function native() {
 
 function render() {
   const content = crm ? crmPage() : ({home, services:catalog, booking, profile})[screen]();
-  root.innerHTML = header() + '<main id="main" class="main ' + (insideTelegram ? 'telegram' : '') + '">' +
-    (notice ? '<div class="notice" role="status">' + safe(notice) + '<button data-action="dismiss" aria-label="Закрыть сообщение">×</button></div>' : '') +
+  root.innerHTML = header() + '<main id="main" class="main ' + (crm ? 'crm-main' : insideTelegram ? 'telegram' : '') + '">' +
+    (crm ? '' : noticeBanner()) +
     content + (staticDemo && !crm ? '<footer class="demo-footer"><a href="?screen=crm">Демо CRM</a></footer>' : '') + '</main>' + (crm ? '' : navigation());
   native();
   if (crm) void loadManualSlots();
@@ -491,6 +529,8 @@ const actions: Record<string, () => void> = {
 };
 
 root.addEventListener('click', event => {
+  const scheduleLink = (event.target as HTMLElement).closest<HTMLAnchorElement>('[data-master-schedule]');
+  if (scheduleLink) activeMaster = scheduleLink.dataset.masterSchedule ?? activeMaster;
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
   if (!button || button.disabled || (saving && !button.dataset.complete && !button.dataset.cancel)) return;
   const fields = button.dataset;
@@ -616,3 +656,9 @@ async function syncViews() {
 
 window.addEventListener('storage',event => { if (staticDemo && event.key === 'forma-pages-v1') void syncViews(); });
 document.addEventListener('visibilitychange',() => void syncViews());
+window.addEventListener('hashchange',() => {
+  if (!crm || !data) return;
+  render();
+  window.scrollTo(0,0);
+  root.querySelector<HTMLElement>('#crm-heading')?.focus({preventScroll:true});
+});

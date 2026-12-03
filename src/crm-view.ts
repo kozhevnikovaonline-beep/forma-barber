@@ -23,15 +23,14 @@ export function shiftValues(form:FormData,key:string):Shift {
   return {open:value('open'),close:value('close'),breakStart:value('breakStart'),breakEnd:value('breakEnd')};
 }
 
-export function crmControls(team:Team, active:string, date:string, moving:Booking | undefined, today:string, last:string) {
+export function crmSchedule(team:Team, active:string, date:string) {
   const selected = team.masters.find(item => item.id === active) ?? team.masters[0];
   const selectedId = selected.id;
   const week = team.weekly[selectedId] ?? Array<Shift>(7).fill(defaultShift);
   const shift = shiftOn(team,selectedId,date);
   const override = Object.hasOwn(team.dates[selectedId] ?? {},date);
   const cycle = team.cycles?.[selectedId];
-  return `<section class="crm-tools">
-    <details class="panel" open><summary>График мастеров</summary>
+  return `<section class="panel crm-schedule">
       <label>Мастер<select id="schedule-master">${headings(team.masters,selectedId)}</select></label>
       <form id="date-shift" class="crm-form">
         <h3>Смена на ${date.split('-').reverse().join('.')}</h3>
@@ -56,39 +55,56 @@ export function crmControls(team:Team, active:string, date:string, moving:Bookin
           <button class="secondary">Сохранить график 2/2</button>
         </form>
       </details>
-    </details>
-    <details class="panel"><summary>Добавить мастера</summary>
+    </section>`;
+}
+
+export function crmMasters(team:Team, active:string) {
+  const selected = team.masters.find(item => item.id === active) ?? team.masters[0];
+  return `<div class="crm-section-grid">
+    <section class="panel"><h2>Команда</h2>
+      <ul class="crm-team">${team.masters.map(master => `<li><div><strong>${escapeHtml(master.name)}</strong>
+        <small>${tiers[master.tier]} · ${branches.find(branch => branch.id === master.branch)?.name ?? ''}</small></div>
+        <a href="#crm-schedule" data-master-schedule="${escapeHtml(master.id)}">График</a></li>`).join('')}</ul>
+    </section>
+    <section class="panel"><h2>Добавить мастера</h2>
       <form id="create-master" class="crm-form">
         <label>Имя мастера<input name="name" required minlength="2" maxlength="80"></label>
         <label>Филиал<select name="branch">${headings(branches,selected.branch)}</select></label>
         <label>Категория<select name="tier">${headings(tiers.map((name,index) => ({id:String(index),name})))}</select></label>
         <button class="secondary">Добавить мастера</button>
       </form>
-    </details>
-    <details class="panel" ${moving ? 'open' : ''}><summary>${moving ? 'Перенос записи' : 'Записать клиента вручную'}</summary>
+    </section>
+  </div>`;
+}
+
+export function crmBookingForm(team:Team, active:string, date:string, moving:Booking | undefined, today:string, last:string) {
+  return `<details class="panel crm-manual" ${moving ? 'open' : ''}><summary>${moving ? 'Перенос записи' : 'Записать клиента вручную'}</summary>
       <form id="manual-booking" class="crm-form">
         ${moving ? `<p>${escapeHtml(moving.name)} · ${services.find(item => item.id === moving.service)?.name ?? 'Визит'}</p>
           <label>Новая дата<input type="date" name="move-date" value="${date}" min="${today}" max="${last}" required></label>` :
           `<label>Имя клиента<input name="name" required minlength="2" maxlength="80"></label>
-          <label>Мастер<select name="master">${headings(team.masters,selectedId)}</select></label>
+          <label>Мастер<select name="master">${headings(team.masters,active)}</select></label>
           <label>Услуга<select name="service">${headings(services.map(item => ({...item,name:item.name + ' · ' + item.minutes + ' мин'})))}</select></label>`}
         <label>${moving ? 'Новое время' : 'Свободное время на ' + date.split('-').reverse().join('.')}<select name="start" required><option value="">Проверяем расписание…</option></select></label>
         <button class="primary" disabled>${moving ? 'Перенести запись' : 'Создать запись'}</button>
         ${moving ? '<button type="button" class="secondary" data-action="stop-move">Отказаться от переноса</button>' : ''}
       </form>
-    </details>
-  </section>`;
+    </details>`;
 }
 
 export function crmInsights(summary: ReturnType<typeof crmSummary>, demo:boolean) {
   const stats = [['Записи',summary.count],['Завершено',summary.completed],['Отменено',summary.cancelled],
     ['Сумма завершённых визитов',rub(summary.revenue)],['Средний чек',rub(summary.average)],['Вернулись из прошлых периодов',summary.returning]];
+  return `<section class="crm-insights"><div class="section-head"><h2>Последние 30 дней</h2></div>
+    <div class="crm-metrics">${stats.map(([title,value]) => `<div class="panel"><span>${title}</span><strong>${value}</strong></div>`).join('')}</div>
+    ${demo ? '<small class="muted">В демо есть вымышленные прошлые визиты.</small>' : ''}</section>`;
+}
+
+export function crmClients(summary: ReturnType<typeof crmSummary>, demo:boolean) {
   const when = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
   const label = (date:number|null) => date === null ? '—' : when.format(date);
   const statuses = {confirmed:'Подтверждена',completed:'Завершена',cancelled:'Отменена'};
-  return `<section class="crm-insights"><div class="section-head"><h2>Последние 30 дней</h2></div>
-    <div class="crm-metrics">${stats.map(([title,value]) => `<div class="panel"><span>${title}</span><strong>${value}</strong></div>`).join('')}</div>
-    <details class="panel client-directory" open><summary>Клиенты</summary>
+  return `<section class="panel client-directory">
       ${summary.clients.length ? '<p class="muted">До 100 клиентов с записями за год или предстоящим визитом.</p><label>Поиск по имени<input type="search" id="crm-client-search"></label><div class="client-cards">' +
         summary.clients.map(client => `<details class="client-card" data-client="${escapeHtml(client.name.toLocaleLowerCase('ru'))}">
           <summary>${escapeHtml(client.name)} · ${client.balance} бонусов</summary>
@@ -99,5 +115,5 @@ export function crmInsights(summary: ReturnType<typeof crmSummary>, demo:boolean
             ${branches.find(branch => branch.id === visit.branch)?.name ?? ''} · ${statuses[visit.status]} · ${rub(visit.price)}</li>`).join('')}</ul>
         </details>`).join('') + '</div><p id="crm-search-empty" hidden>Клиенты не найдены.</p>' : '<p>Записей пока нет.</p>'}
       ${demo ? '<small class="muted">В демонстрационной аналитике есть вымышленные прошлые визиты.</small>' : ''}
-    </details></section>`;
+    </section>`;
 }
