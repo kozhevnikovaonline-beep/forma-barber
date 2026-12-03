@@ -10,6 +10,7 @@ export class AppError extends Error {
 export type Booking = {
   id: string; customer: string; name: string; branch: string; master: string; service: string;
   start: number; end: number; price: number; used: number; earned: number;
+  list_price: number | null; discount: number | null;
   status: 'confirmed' | 'completed' | 'cancelled'; request_id: string;
 };
 
@@ -24,7 +25,8 @@ export function openStore(path: string) {
       id TEXT PRIMARY KEY, customer TEXT NOT NULL REFERENCES customers(id), name TEXT NOT NULL,
       branch TEXT NOT NULL, master TEXT NOT NULL, service TEXT NOT NULL, start INTEGER NOT NULL,
       end INTEGER NOT NULL, price INTEGER NOT NULL, used INTEGER NOT NULL, earned INTEGER NOT NULL,
-      status TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(customer, request_id)
+      status TEXT NOT NULL, request_id TEXT NOT NULL, list_price INTEGER, discount INTEGER,
+      UNIQUE(customer, request_id)
     );
     CREATE INDEX IF NOT EXISTS booking_slot ON bookings(master, start, end);
     CREATE TABLE IF NOT EXISTS jobs(
@@ -39,6 +41,12 @@ export function openStore(path: string) {
     try { const result = work(); db.exec('COMMIT'); return result; }
     catch (err) { db.exec('ROLLBACK'); throw err; }
   }
+
+  transaction(() => {
+    const columns = db.prepare('PRAGMA table_info(bookings)').all();
+    if (!columns.some(column => column.name === 'list_price')) db.exec('ALTER TABLE bookings ADD COLUMN list_price INTEGER');
+    if (!columns.some(column => column.name === 'discount')) db.exec('ALTER TABLE bookings ADD COLUMN discount INTEGER');
+  });
 
   function customer(identity: Identity, chat?: string) {
     db.prepare(`INSERT INTO customers VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
@@ -110,12 +118,16 @@ export function openStore(path: string) {
       const booking: Booking = {
         id: randomUUID(), customer: identity.id, name: identity.name, branch: master.branch, master: master.id,
         service: service.id, start, end: start + service.minutes * 60_000, price: offer.price - used,
+        list_price: offer.listPrice, discount: offer.discount,
         used, earned: Math.floor((offer.price - used) * offer.rate), status: 'confirmed', request_id: requestId,
       };
       db.prepare('UPDATE customers SET balance=balance-? WHERE id=?').run(used, identity.id);
-      db.prepare('INSERT INTO bookings VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+      db.prepare(`INSERT INTO bookings
+        (id,customer,name,branch,master,service,start,end,price,used,earned,status,request_id,list_price,discount)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
         booking.id, booking.customer, booking.name, booking.branch, booking.master, booking.service,
-        booking.start, booking.end, booking.price, booking.used, booking.earned, booking.status, booking.request_id);
+        booking.start, booking.end, booking.price, booking.used, booking.earned, booking.status, booking.request_id,
+        booking.list_price, booking.discount);
       if (!demo) {
         job(booking.id, 'confirmation', now, start);
         if (start - DAY > now) job(booking.id, 'day', start - DAY, start - 2 * 3_600_000);

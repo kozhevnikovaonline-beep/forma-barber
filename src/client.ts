@@ -1,4 +1,4 @@
-import { branches, dateKey, DAY, masters, quote, rub, services, tiers, timestamp } from './catalog.js';
+import { branches, dateKey, DAY, masters, priceLines, quote, rub, services, tiers, timestamp } from './catalog.js';
 import type { Booking } from './store.js';
 
 type NativeButton = {
@@ -152,6 +152,12 @@ function catalog() {
     <button class="primary" data-service="combo">Выбрать стрижку с бородой</button></section>`;
 }
 
+function priceBreakdown(price: Parameters<typeof priceLines>[0], totalLabel: string) {
+  return '<dl class="price-breakdown">' + priceLines(price).map(line =>
+    '<div><dt>' + line.label + '</dt><dd>' + line.amount + '</dd></div>').join('') +
+    '<div class="total"><dt>' + totalLabel + '</dt><dd>' + rub(price.price) + '</dd></div></dl>';
+}
+
 function visit(item: Booking, admin = false) {
   const svc = services.find(entry => entry.id === item.service);
   const employee = masters.find(entry => entry.id === item.master);
@@ -160,7 +166,8 @@ function visit(item: Booking, admin = false) {
     (admin || item.start > Date.now() ? '<button class="text-button" data-cancel="' + item.id + '">Отменить</button>' : '') : '';
   return `<article class="visit"><div><span class="eyebrow">${fullDate.format(item.start)} · ${clock.format(item.start)} МСК</span>
     <h3>${svc?.name ?? 'Визит'}</h3><p>${employee?.name ?? ''} · ${branchName(item.branch)}${admin ? ' · ' + safe(item.name) : ''}</p>
-    <small>${stateLabel[item.status]} · ${rub(item.price)}${item.used ? ' · списано ' + item.used : ''}${item.status === 'completed' ? ' · начислено ' + item.earned : ''}</small></div>
+    <small>${stateLabel[item.status]}${item.status === 'completed' ? ' · начислено ' + item.earned + ' бонусов' : ''}</small>
+    ${priceBreakdown(item, item.status === 'confirmed' ? 'К оплате в барбершопе' : 'Итог по записи')}</div>
     <div class="visit-actions">${actions}${!admin ? '<button class="secondary" data-repeat="' + item.id + '">Повторить</button>' : ''}</div></article>`;
 }
 
@@ -198,7 +205,8 @@ function booking() {
     <p>${fullDate.format(confirmed.start)} · ${clock.format(confirmed.start)} МСК</p>${visit(confirmed)}
     <button class="primary" data-screen="profile">Мои записи</button></section>`;
   const offer = quote(pickedService(), pickedMaster(), date, data.profile.visits, data.profile.balance);
-  const due = offer.price - (spend ? offer.maxBonus : 0);
+  const used = spend ? offer.maxBonus : 0;
+  const due = offer.price - used;
   const picker = `<section class="panel picker"><h2>Филиал и мастер</h2>
     <label>Филиал<select id="branch">${branches.map(item => '<option value="' + item.id + '" ' + (branch === item.id ? 'selected' : '') + '>' + item.address + '</option>').join('')}</select></label>
     <label>Услуга<select id="service">${services.map(item => '<option value="' + item.id + '" ' + (service === item.id ? 'selected' : '') + '>' + item.name + '</option>').join('')}</select></label>
@@ -216,8 +224,8 @@ function booking() {
       <aside class="panel summary"><span class="eyebrow">ВАША ЗАПИСЬ</span><h2>${pickedService().name}</h2>
       <p>${pickedMaster().name} · ${branchName(branch)}</p><p>${pickedService().minutes} мин${selected ? ' · ' + fullDate.format(selected) + ', ' + clock.format(selected) : ''}</p>
       ${step === 2 && offer.maxBonus ? '<label class="bonus-switch"><input type="checkbox" id="spend" ' + (spend ? 'checked' : '') + '> Списать ' + offer.maxBonus + ' бонусов</label>' : ''}
-      ${step === 2 && offer.discount ? '<small class="muted">Праздничная скидка ' + rub(offer.discount) + '</small>' : ''}
-      <div class="total"><span>К оплате</span><strong>${rub(step === 1 ? pickedService().prices[pickedMaster().tier] : due)}</strong></div>
+      ${step === 1 ? '<div class="total"><span>Полная стоимость</span><strong>' + rub(offer.listPrice) + '</strong></div>' :
+        priceBreakdown({list_price:offer.listPrice, discount:offer.discount, used, price:due}, 'К оплате в барбершопе')}
       ${step === 2 ? '<small class="muted">+' + Math.floor(due * offer.rate) + ' бонусов после визита</small>' : ''}
       <button class="primary" data-action="${step === 1 ? 'next' : 'confirm'}" ${saving || (step === 2 && (!selected || slotsLoading)) ? 'disabled' : ''}>${step === 1 ? 'Выбрать дату и время' : saving ? 'Подтверждаем…' : 'Подтвердить запись'}</button>
       </aside></div>`;

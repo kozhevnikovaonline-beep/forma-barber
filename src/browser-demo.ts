@@ -59,6 +59,7 @@ function handle(path: string, payload?: object): unknown {
     const row: Booking = {
       id:crypto.randomUUID(), customer:'demo', name, branch:master.branch, master:master.id, service:service.id,
       start:input.start, end:input.start + service.minutes * 60_000, price:offer.price - used, used,
+      list_price:offer.listPrice, discount:offer.discount,
       earned:Math.floor((offer.price - used) * offer.rate), status:'confirmed', request_id:input.requestId,
     };
     state.balance -= used;

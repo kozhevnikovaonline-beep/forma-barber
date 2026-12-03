@@ -30,5 +30,18 @@ export function quote(service: (typeof services)[number], master: (typeof master
   const discount = winter && service.id === 'combo' ? Math.round(list * .1) : 0;
   const price = list - discount;
   const rate = winter ? .12 : visits >= 5 ? .1 : visits >= 2 ? .07 : .05;
-  return { price, discount, rate, maxBonus: Math.min(balance, Math.floor(price * .3)) };
+  return { listPrice: list, price, discount, rate, maxBonus: Math.min(balance, Math.floor(price * .3)) };
+}
+
+type VisitPrice = { list_price?: number | null; discount?: number | null; used: number; price: number };
+
+export function priceLines({ list_price, discount, used, price }: VisitPrice) {
+  const lines = [{
+    label: list_price == null && used > 0 ? 'Стоимость до списания бонусов' :
+      list_price == null ? 'Стоимость по записи' : 'Полная стоимость',
+    amount: rub(list_price ?? price + used),
+  }];
+  if (discount) lines.push({ label:'Праздничная скидка', amount:'−' + rub(discount) });
+  if (used) lines.push({ label:'Списанные бонусы', amount:'−' + rub(used) });
+  return lines;
 }

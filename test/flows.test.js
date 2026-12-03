@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { openStore } from '../dist/store.js';
-import { dateKey, DAY, timestamp, quote, services, masters } from '../dist/catalog.js';
+import { dateKey, DAY, timestamp, priceLines, quote, rub, services, masters } from '../dist/catalog.js';
 import { verifyInitData } from '../dist/telegram-auth.js';
 
 const now = timestamp('2026-12-03', '09:00');
@@ -67,9 +67,27 @@ test('Moscow calendar validates dates and excludes elapsed slots', t => {
 test('holiday offers and loyalty tiers are priced server-side', () => {
   const combo = services.find(item => item.id === 'combo');
   const lead = masters.find(item => item.tier === 1);
-  assert.deepEqual(quote(combo, lead, '2026-12-15', 5, 5000), {price:4140, discount:460, rate:.12, maxBonus:1242});
+  assert.deepEqual(quote(combo, lead, '2026-12-15', 5, 5000), {listPrice:4600, price:4140, discount:460, rate:.12, maxBonus:1242});
   assert.equal(quote(combo, lead, '2027-01-11', 5, 0).rate, .1);
   assert.equal(quote(combo, lead, '2027-01-11', 2, 0).rate, .07);
+});
+
+test('a booking preserves the list price, holiday discount and bonus deduction', t => {
+  const store = database(t);
+  store.db.prepare('UPDATE customers SET balance=480 WHERE id=?').run(user.id);
+  const holiday = '2026-12-15';
+  store.book(user, {...input, service:'combo', date:holiday, start:timestamp(holiday, '11:00')}, now);
+  const [visit] = store.upcoming(user.id);
+  assert.equal(visit.price, 3660);
+  assert.deepEqual(priceLines(visit), [
+    {label:'Полная стоимость', amount:rub(4600)},
+    {label:'Праздничная скидка', amount:'−' + rub(460)},
+    {label:'Списанные бонусы', amount:'−' + rub(480)},
+  ]);
+  assert.deepEqual(priceLines({...visit, list_price:null, discount:null}), [
+    {label:'Стоимость до списания бонусов', amount:rub(4140)},
+    {label:'Списанные бонусы', amount:'−' + rub(480)},
+  ]);
 });
 
 test('Telegram identity requires a valid recent signature', () => {

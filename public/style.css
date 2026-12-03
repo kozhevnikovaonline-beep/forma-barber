@@ -123,6 +123,14 @@ select,input:not([type=checkbox]) {min-height:44px;border-radius:10px;border:1px
 input[type=checkbox] {accent-color:var(--gold);width:20px;height:20px}
 .total {align-items:center}
 .total strong {color:var(--gold);font-size:1.45rem;white-space:nowrap}
+.price-breakdown {display:grid;gap:6px;margin:0;font-size:.9rem}
+.price-breakdown div {display:flex;justify-content:space-between;align-items:center;gap:12px}
+.price-breakdown dt {color:var(--muted)}
+.price-breakdown dd {margin:0;font-weight:800;white-space:nowrap}
+.price-breakdown .total {margin-top:4px;padding-bottom:0}
+.price-breakdown .total dt {color:var(--text);font-weight:700}
+.price-breakdown .total dd {color:var(--gold);font-size:1.18rem}
+.visit .price-breakdown {margin-top:12px}
 .calendar-head {display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px}
 .calendar-head h2 {text-transform:capitalize}
 .calendar-head div {display:flex;gap:5px}

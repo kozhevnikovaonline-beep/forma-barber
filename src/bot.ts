@@ -1,4 +1,4 @@
-import { branches, masters, rub, services } from './catalog.js';
+import { branches, masters, priceLines, rub, services } from './catalog.js';
 import type { Booking, openStore } from './store.js';
 
 type Store = ReturnType<typeof openStore>;
@@ -54,7 +54,8 @@ export function createBot(store: Store, config: BotConfig) {
         const labels: Record<string,string> = { confirmation: 'Запись подтверждена', day: 'Завтра ваш визит в FORMA', hour: 'До визита осталось два часа' };
         const returning = row.kind === 'return';
         const body = returning ? 'После стрижки прошло три недели. Хотите освежить форму?' :
-          [labels[row.kind], visitTime.format(row.start) + ' (МСК)', service + ' · ' + master, address, 'К оплате ' + rub(row.price)].join('\n');
+          [labels[row.kind], visitTime.format(row.start) + ' (МСК)', service + ' · ' + master, address,
+            ...priceLines(row).map(line => line.label + ' ' + line.amount), 'В барбершопе к оплате ' + rub(row.price)].join('\n');
         const path = returning ? '/?screen=booking&repeat=' + encodeURIComponent(row.id) : '/?screen=profile';
         try {
           const status = await send(row.chat, body, button(returning ? 'Повторить запись' : 'Мои записи', path));
