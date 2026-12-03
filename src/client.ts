@@ -536,6 +536,8 @@ async function reserve() {
     const item = await api<Booking>('/api/bookings', {master, service, date, start: chosen, requestId:key, spend});
     confirmed = item;
     data.bookings = [item, ...data.bookings.filter(row => row.id !== item.id)];
+    data.wait = data.wait.map(row => row.date === date && row.service === service &&
+      (row.state === 'waiting' || row.state === 'offered') ? {...row,state:'booked'} : row);
     data.profile.balance -= item.used;
     tg?.HapticFeedback?.notificationOccurred('success');
     window.scrollTo(0, 0);
@@ -642,6 +644,7 @@ async function demoAttendance(id:string,action:Attendance) {
   try {
     const updated = await api<Booking>('/api/bookings/attendance',{id,start:item.start,action});
     data.bookings = data.bookings.map(row => row.id === id ? updated : row);
+    if (confirmed?.id === id) confirmed = updated;
     notice = action === 'confirmed' ? 'Визит подтверждён' : 'Запрос на перенос передан в CRM';
   } catch (error) { notice = message(error); }
   finally { saving = false; render(); }
@@ -806,9 +809,13 @@ async function syncViews() {
       service = activeServices()[0]?.id ?? ''; resetSelection();
       if (!service) step = 1;
     }
-    if (confirmed && data.bookings.find(item => item.id === confirmed?.id)?.status === 'cancelled') {
-      confirmed = undefined;
-      screen = 'profile';
+    if (confirmed) {
+      const updated = data.bookings.find(item => item.id === confirmed?.id);
+      if (updated?.status === 'confirmed') confirmed = updated;
+      else {
+        confirmed = undefined;
+        screen = 'profile';
+      }
     }
     if (screen === 'booking' && step === 2 && !confirmed) await loadSlots(true);
     else render();
