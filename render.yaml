@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: forma-barber
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: forma-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: DATABASE_PATH
+        value: /var/data/forma.sqlite
+      - key: DEMO_MODE
+        value: "false"
+      - key: PUBLIC_URL
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        generateValue: true
+      - key: CRM_ADMIN_IDS
+        sync: false

@@ -1,0 +1,441 @@
+import { branches, dateKey, DAY, masters, quote, rub, services, tiers, timestamp } from './catalog.js';
+import type { Booking } from './store.js';
+
+type NativeButton = {
+  setText(text: string): void; show(): void; hide(): void; enable(): void; disable(): void;
+  showProgress(): void; hideProgress(): void; onClick(callback: () => void): void;
+};
+type Telegram = {
+  initData: string; colorScheme?: string; isFullscreen?: boolean;
+  safeAreaInset?: {top: number; bottom: number};
+  contentSafeAreaInset?: {top: number; bottom: number};
+  ready(): void; expand(): void; requestFullscreen?(): void; disableVerticalSwipes?(): void;
+  isVersionAtLeast(version: string): boolean;
+  setHeaderColor?(color: string): void; setBackgroundColor?(color: string): void; setBottomBarColor?(color: string): void;
+  MainButton: NativeButton; BackButton: Pick<NativeButton, 'show' | 'hide' | 'onClick'>;
+  HapticFeedback?: {selectionChanged(): void; notificationOccurred(kind: 'success' | 'error'): void};
+  showConfirm?(text: string, callback: (confirmed: boolean) => void): void;
+  onEvent?(event: string, callback: () => void): void;
+};
+type Screen = 'home' | 'services' | 'booking' | 'profile';
+type Slot = {start: number; status: 'past' | 'busy' | 'free'};
+type Bootstrap = { demo: boolean; today: string; last: string; profile: {name: string; balance: number; visits: number}; bookings: Booking[] };
+
+const tg = (window as Window & {Telegram?: {WebApp?: Telegram}}).Telegram?.WebApp;
+const insideTelegram = Boolean(tg?.initData);
+const root = document.querySelector<HTMLDivElement>('#app')!;
+const staticDemo = document.documentElement.dataset.demo === 'pages';
+const crm = location.pathname.endsWith('/crm') || (staticDemo && new URLSearchParams(location.search).get('screen') === 'crm');
+const homeUrl = staticDemo ? './' : '/';
+const query = new URLSearchParams(location.search);
+const requested = query.get('screen');
+let screen: Screen = requested === 'booking' || requested === 'profile' ? requested : 'home';
+let data: Bootstrap;
+let date = '';
+let month = '';
+let branch = branches[0].id;
+let master = masters[0].id;
+let service = services[0].id;
+let step = 1;
+let selected = 0;
+let slots: Slot[] = [];
+let slotVersion = 0;
+let slotsLoading = false;
+let slotError = '';
+let notice = '';
+let saving = false;
+let spend = false;
+let key = '';
+let confirmed: Booking | undefined;
+let crmRows: Booking[] = [];
+let crmDate = '';
+let crmMonth = '';
+let crmBranch = '';
+let crmKey = sessionStorage.getItem('forma-crm-key') ?? '';
+let crmLoading = false;
+let crmError = '';
+let crmVersion = 0;
+
+const icons: Record<string, string> = {
+  home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',
+  scissors: '<circle cx="5.5" cy="6" r="2.5"/><circle cx="5.5" cy="18" r="2.5"/><path d="m8 7.5 13 12m-13-3L21 4m-9 8 2-2"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
+  pin: '<path d="M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+  right: '<path d="m9 5 7 7-7 7"/>',
+  left: '<path d="m15 5-7 7 7 7"/>',
+  spark: '<path d="m12 2 2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7Z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>',
+  check: '<path d="m4 12 5 5L20 6"/>',
+};
+const icon = (name: string) => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>';
+const safe = (value: string) => value.replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char] ?? char));
+const formatter = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('ru-RU', {...options, timeZone: 'Europe/Moscow'});
+const clock = formatter({hour:'2-digit',minute:'2-digit'});
+const fullDate = formatter({day:'numeric',month:'long',weekday:'short'});
+const monthDate = formatter({month:'long',year:'numeric'});
+const pickedMaster = () => masters.find(item => item.id === master)!;
+const pickedService = () => services.find(item => item.id === service)!;
+const branchName = (id: string) => branches.find(item => item.id === id)?.name ?? '';
+const stateLabel = {confirmed:'Подтверждена', completed:'Завершена', cancelled:'Отменена'};
+const message = (error: unknown) => error instanceof Error ? error.message : 'Попробуйте ещё раз';
+
+async function api<T>(path: string, payload?: object): Promise<T> {
+  if (staticDemo) {
+    const { demoApi } = await import('./browser-demo.js');
+    return demoApi(path, payload) as T;
+  }
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: payload ? 'POST' : 'GET', signal: AbortSignal.timeout(12_000),
+      headers: {
+        ...(payload ? {'Content-Type':'application/json'} : {}),
+        ...(tg?.initData ? {Authorization:'tma ' + tg.initData} : {}),
+        ...(crmKey && crm ? {'x-demo-crm-key':crmKey} : {}),
+      },
+      body: payload ? JSON.stringify(payload) : undefined,
+    });
+  } catch { throw new Error('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз'); }
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Не удалось выполнить запрос');
+  return result;
+}
+
+const tabs: [Screen, string, string][] = [
+  ['home','Главная','home'], ['services','Услуги','scissors'], ['booking','Запись','calendar'], ['profile','Профиль','user'],
+];
+
+function navigation() {
+  return '<nav class="nav" aria-label="Основное меню">' + tabs.map(([id, title, glyph]) =>
+    '<button data-screen="' + id + '" ' + (screen === id ? 'aria-current="page"' : '') + '>' + icon(glyph) + title + '</button>').join('') + '</nav>';
+}
+
+function header() {
+  return '<header class="top"><button class="brand" data-screen="home" aria-label="FORMA, главная"><span class="brand-mark">' + icon('scissors') +
+    '</span><span>FORMA<small>BARBER CLUB</small></span></button><div class="header-right">' +
+    (crm ? '<span class="location">Панель управления</span>' : '<button class="location" data-action="location">' + icon('pin') + 'Москва</button><button class="avatar" data-screen="profile" aria-label="Личный кабинет">' +
+      safe(data.profile.name.slice(0, 1).toUpperCase()) + '</button>') + '</div></header>';
+}
+
+function serviceCard(item: typeof services[number]) {
+  return '<button class="service-card" data-service="' + item.id + '"><span class="tile-icon">' +
+    (item.id === 'hair' ? icon('scissors') : item.mark) + '</span><span><strong>' + item.name + '</strong><small>' + item.description + '</small></span>' +
+    '<span class="service-price"><b>от ' + rub(item.prices[0]) + '</b><small>' + item.minutes + ' мин</small></span></button>';
+}
+
+function home() {
+  return `<section class="hero">
+    <div class="hero-inner"><span class="eyebrow hero-label"><i></i> МОСКВА · БАРБЕР-КЛУБ</span>
+      <h1>СТРИЖКА<br>С <em>ХАРАКТЕРОМ.</em></h1>
+      <p>Мужские стрижки, борода и уход.<br>Два филиала в центре Москвы.</p>
+      <button class="primary" data-action="start">${icon('calendar')} Записаться на стрижку</button>
+    </div>
+    <span class="hero-caption">FORMA BARBER CLUB</span>
+  </section>
+  <div class="feature-row">
+    <button class="club-card" data-screen="profile"><span class="tile-icon">${icon('spark')}</span><span class="club-copy"><strong>FORMA CLUB</strong><small>Ваш баланс</small></span><span class="club-value">${data.profile.balance}<small>бонусов</small></span>${icon('right')}</button>
+    <button class="winter-card" data-action="winter"><span><span class="eyebrow">15 ДЕКАБРЯ — 10 ЯНВАРЯ</span><strong>Праздничные предложения</strong><small>12% бонусами · −10% на стрижку с бородой</small></span>${icon('right')}</button>
+  </div>
+  <section class="popular"><div class="section-head"><h2>Популярные услуги</h2><button class="text-button" data-screen="services">Весь каталог ${icon('right')}</button></div>
+  <div class="service-grid">${services.slice(0, 2).map(serviceCard).join('')}</div></section>`;
+}
+
+function catalog() {
+  return `<section class="page-head"><span class="eyebrow">ПРАЙС-ЛИСТ</span><h1>Услуги</h1><p>Стоимость зависит от категории мастера.</p></section>
+    <div class="catalog-grid">${services.map(item => `<article class="panel catalog-card"><span class="tile-icon">${item.mark}</span>
+      <h2>${item.name}</h2><p>${item.description}</p><small class="muted">${item.minutes} мин</small>
+      <dl>${tiers.map((tier, index) => '<div><dt>' + tier + '</dt><dd>' + rub(item.prices[index]) + '</dd></div>').join('')}</dl>
+      <button class="secondary" data-service="${item.id}">Выбрать услугу</button></article>`).join('')}</div>
+    <section class="panel promo" id="winter"><span class="eyebrow">15 ДЕКАБРЯ — 10 ЯНВАРЯ</span><h2>Новый год в FORMA</h2>
+    <p>12% бонусами за любой завершённый визит и скидка 10% на стрижку с бородой. Условия применяются автоматически по дате визита.</p>
+    <button class="primary" data-service="combo">Выбрать стрижку с бородой</button></section>`;
+}
+
+function visit(item: Booking, admin = false) {
+  const svc = services.find(entry => entry.id === item.service);
+  const employee = masters.find(entry => entry.id === item.master);
+  const actions = item.status === 'confirmed' ? (admin && item.end <= Date.now() ?
+    '<button class="secondary" data-complete="' + item.id + '">Завершить</button>' : '') +
+    (admin || item.start > Date.now() ? '<button class="text-button" data-cancel="' + item.id + '">Отменить</button>' : '') : '';
+  return `<article class="visit"><div><span class="eyebrow">${fullDate.format(item.start)} · ${clock.format(item.start)} МСК</span>
+    <h3>${svc?.name ?? 'Визит'}</h3><p>${employee?.name ?? ''} · ${branchName(item.branch)}${admin ? ' · ' + safe(item.name) : ''}</p>
+    <small>${stateLabel[item.status]} · ${rub(item.price)}${item.used ? ' · списано ' + item.used : ''}${item.status === 'completed' ? ' · начислено ' + item.earned : ''}</small></div>
+    <div class="visit-actions">${actions}${!admin ? '<button class="secondary" data-repeat="' + item.id + '">Повторить</button>' : ''}</div></article>`;
+}
+
+function profile() {
+  const level = data.profile.visits >= 5 ? 'Постоянный · 10%' : data.profile.visits >= 2 ? 'Свой · 7%' : 'Участник · 5%';
+  return `<section class="page-head"><span class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</span><h1>${safe(data.profile.name)}</h1></section>
+    <section class="panel membership"><span class="eyebrow">FORMA CLUB</span><h2>${data.profile.balance} бонусов</h2><p>${level} · ${data.profile.visits} завершённых визитов</p>
+      <small>1 бонус = 1 ₽. Оплачивайте бонусами до 30% визита в любом филиале. Кешбэк начисляется после визита на оплаченную сумму.</small></section>
+    <section class="popular"><div class="section-head"><h2>Мои записи</h2><button class="text-button" data-action="start">Новая запись</button></div>
+      ${data.bookings.length ? data.bookings.map(item => visit(item)).join('') : '<div class="panel empty">Здесь появятся предстоящие визиты и история записей.</div>'}</section>`;
+}
+
+function calendar(admin = false) {
+  const visibleMonth = admin ? crmMonth : month;
+  const chosen = admin ? crmDate : date;
+  const first = timestamp(visibleMonth + '-01');
+  const weekday = (new Date(first + 3 * 3_600_000).getUTCDay() + 6) % 7;
+  const next = dateKey(first + 32 * DAY).slice(0, 7);
+  const previous = dateKey(first - DAY).slice(0, 7);
+  const days = [];
+  for (let index = 0; index < weekday; index++) days.push('<span></span>');
+  for (let value = first; dateKey(value).slice(0, 7) === visibleMonth; value += DAY) {
+    const day = dateKey(value);
+    days.push('<button data-date="' + day + '" aria-label="' + fullDate.format(value) + '" ' +
+      (day === chosen ? 'aria-pressed="true" ' : 'aria-pressed="false" ') + (!admin && (day < data.today || day > data.last) ? 'disabled' : '') + '>' + Number(day.slice(-2)) + '</button>');
+  }
+  return `<section class="panel calendar"><div class="calendar-head"><h2>${monthDate.format(first)}</h2><div>
+    <button class="square" aria-label="Предыдущий месяц" data-month="${previous}" ${!admin && month <= data.today.slice(0, 7) ? 'disabled' : ''}>${icon('left')}</button>
+    <button class="square" aria-label="Следующий месяц" data-month="${next}" ${!admin && month >= data.last.slice(0, 7) ? 'disabled' : ''}>${icon('right')}</button></div></div>
+    <div class="days">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(item => '<small>' + item + '</small>').join('')}${days.join('')}</div></section>`;
+}
+
+function booking() {
+  if (confirmed) return `<section class="panel success"><span class="tile-icon">${icon('check')}</span><h1>Вы записаны</h1>
+    <p>${fullDate.format(confirmed.start)} · ${clock.format(confirmed.start)} МСК</p>${visit(confirmed)}
+    <button class="primary" data-screen="profile">Мои записи</button></section>`;
+  const offer = quote(pickedService(), pickedMaster(), date, data.profile.visits, data.profile.balance);
+  const due = offer.price - (spend ? offer.maxBonus : 0);
+  const picker = `<section class="panel picker"><h2>Филиал и мастер</h2>
+    <label>Филиал<select id="branch">${branches.map(item => '<option value="' + item.id + '" ' + (branch === item.id ? 'selected' : '') + '>' + item.address + '</option>').join('')}</select></label>
+    <label>Услуга<select id="service">${services.map(item => '<option value="' + item.id + '" ' + (service === item.id ? 'selected' : '') + '>' + item.name + '</option>').join('')}</select></label>
+    <fieldset><legend>Мастер</legend>${masters.filter(item => item.branch === branch).map(item =>
+      `<button class="choice" aria-pressed="${item.id === master}" data-master="${item.id}"><span><strong>${item.name}</strong><small>${tiers[item.tier]}</small></span><b>${rub(pickedService().prices[item.tier])}</b></button>`).join('')}</fieldset></section>`;
+  const timetable = `<section class="panel times"><h2>Время визита</h2><p>${fullDate.format(timestamp(date))} · Москва</p>
+    ${slotsLoading ? '<div role="status" class="empty">Проверяем свободное время…</div>' :
+      slotError ? '<div role="alert" class="error">' + safe(slotError) + ' <button class="text-button" data-action="retry-slots">Повторить</button></div>' :
+      '<div class="slots">' + slots.map(slot => '<button data-slot="' + slot.start + '" ' + (slot.status !== 'free' ? 'disabled' : '') + ' aria-pressed="' + (slot.start === selected) + '">' +
+        clock.format(slot.start) + (slot.status === 'busy' ? '<small>занято</small>' : slot.status === 'past' ? '<small>прошло</small>' : '') + '</button>').join('') + '</div>' +
+      (!slots.some(slot => slot.status === 'free') ? '<p class="muted">Свободного времени нет. Выберите другой день.</p>' : '')}</section>`;
+  return `<section class="page-head"><span class="eyebrow">ОНЛАЙН-ЗАПИСЬ</span><h1>${step === 1 ? 'Ваш визит' : 'Дата и время'}</h1>
+    <div class="step-row"><button data-action="edit" ${step === 1 ? 'aria-current="step"' : ''}>Филиал и мастер</button><span>·</span><button data-action="next" ${step === 2 ? 'aria-current="step"' : ''}>Дата и время</button></div></section>
+    <div class="booking-grid">${step === 1 ? picker : '<div class="schedule">' + calendar() + timetable + '</div>'}
+      <aside class="panel summary"><span class="eyebrow">ВАША ЗАПИСЬ</span><h2>${pickedService().name}</h2>
+      <p>${pickedMaster().name} · ${branchName(branch)}</p><p>${pickedService().minutes} мин${selected ? ' · ' + fullDate.format(selected) + ', ' + clock.format(selected) : ''}</p>
+      ${step === 2 && offer.maxBonus ? '<label class="bonus-switch"><input type="checkbox" id="spend" ' + (spend ? 'checked' : '') + '> Списать ' + offer.maxBonus + ' бонусов</label>' : ''}
+      ${step === 2 && offer.discount ? '<small class="muted">Праздничная скидка ' + rub(offer.discount) + '</small>' : ''}
+      <div class="total"><span>К оплате</span><strong>${rub(step === 1 ? pickedService().prices[pickedMaster().tier] : due)}</strong></div>
+      ${step === 2 ? '<small class="muted">+' + Math.floor(due * offer.rate) + ' бонусов после визита</small>' : ''}
+      <button class="primary" data-action="${step === 1 ? 'next' : 'confirm'}" ${saving || (step === 2 && (!selected || slotsLoading)) ? 'disabled' : ''}>${step === 1 ? 'Выбрать дату и время' : saving ? 'Подтверждаем…' : 'Подтвердить запись'}</button>
+      </aside></div>`;
+}
+
+function crmPage() {
+  return `<section class="page-head"><span class="eyebrow">FORMA CRM</span><h1>Календарь записей</h1><p>Время визитов указано по Москве.</p></section>
+    <div class="crm-grid">${calendar(true)}<section>
+    <div class="panel crm-filters"><label>Дата<input type="date" id="crm-date" value="${crmDate}"></label>
+      <label>Филиал<select id="crm-branch"><option value="">Все филиалы</option>${branches.map(item => '<option value="' + item.id + '" ' + (crmBranch === item.id ? 'selected' : '') + '>' + item.name + '</option>').join('')}</select></label>
+      <button class="secondary" data-action="crm-refresh">Обновить</button></div>
+    ${crmLoading ? '<div class="panel empty" role="status">Загружаем записи…</div>' :
+      crmError ? '<div class="panel error" role="alert">' + safe(crmError) + (data.demo ? '<form id="crm-key"><label>Ключ демонстрационной CRM<input type="password" name="key" required></label><button class="secondary">Войти</button></form>' : '') + '</div>' :
+      crmRows.length ? crmRows.map(item => visit(item, true)).join('') : '<div class="panel empty">На выбранную дату записей нет.</div>'}
+    ${data.demo ? '<p class="muted"><a href="' + homeUrl + '">Клиентская часть</a> · демо показывает записи этого браузера</p>' : ''}</section></div>`;
+}
+
+function native() {
+  if (!tg || !insideTelegram) return;
+  if (crm || screen === 'home') tg.BackButton.hide(); else tg.BackButton.show();
+  if (crm || screen !== 'booking' || confirmed) { tg.MainButton.hide(); return; }
+  tg.MainButton.setText(step === 1 ? 'Выбрать дату и время' : 'Подтвердить запись');
+  if (step === 2 && !selected) { tg.MainButton.hide(); return; }
+  tg.MainButton.show();
+  if (saving) tg.MainButton.showProgress();
+  else { tg.MainButton.hideProgress(); tg.MainButton.enable(); }
+}
+
+function render() {
+  const content = crm ? crmPage() : ({home, services:catalog, booking, profile})[screen]();
+  root.innerHTML = header() + '<main id="main" class="main ' + (insideTelegram ? 'telegram' : '') + '">' +
+    (notice ? '<div class="notice" role="status">' + safe(notice) + '<button data-action="dismiss" aria-label="Закрыть сообщение">×</button></div>' : '') +
+    content + (staticDemo && !crm ? '<footer class="demo-footer"><a href="?screen=crm">Демо CRM</a></footer>' : '') + '</main>' + (crm ? '' : navigation());
+  native();
+}
+
+function go(target: Screen) {
+  screen = target;
+  notice = '';
+  if (target === 'booking' && confirmed) { confirmed = undefined; step = 1; resetSelection(); }
+  render();
+  window.scrollTo(0, 0);
+}
+function resetSelection() { selected = 0; key = ''; }
+
+function start(svc?: string, item?: Booking) {
+  confirmed = undefined;
+  spend = false;
+  resetSelection();
+  if (svc) service = svc;
+  if (item) { master = item.master; branch = item.branch; service = item.service; }
+  step = item ? 2 : 1;
+  go('booking');
+  if (step === 2) void loadSlots();
+}
+
+async function loadSlots() {
+  const version = ++slotVersion;
+  resetSelection();
+  slotsLoading = true;
+  slotError = '';
+  render();
+  try {
+    const result = await api<Slot[]>('/api/slots?' + new URLSearchParams({date, master, service}));
+    if (version === slotVersion) slots = result;
+  } catch (error) { if (version === slotVersion) slotError = message(error); }
+  finally { if (version === slotVersion) { slotsLoading = false; render(); } }
+}
+
+async function loadCrm() {
+  const version = ++crmVersion;
+  crmLoading = true;
+  crmError = '';
+  render();
+  try {
+    const result = await api<Booking[]>('/api/crm/bookings?' + new URLSearchParams({date: crmDate, branch: crmBranch}));
+    if (version === crmVersion) crmRows = result;
+  } catch (error) { if (version === crmVersion) crmError = message(error); }
+  finally { if (version === crmVersion) { crmLoading = false; render(); } }
+}
+
+async function reserve() {
+  if (saving || slotsLoading || !selected || confirmed) return;
+  const chosen = selected;
+  saving = true;
+  notice = '';
+  key ||= crypto.randomUUID();
+  render();
+  try {
+    const item = await api<Booking>('/api/bookings', {master, service, date, start: chosen, requestId:key, spend});
+    confirmed = item;
+    data.bookings = [item, ...data.bookings.filter(row => row.id !== item.id)];
+    data.profile.balance -= item.used;
+    tg?.HapticFeedback?.notificationOccurred('success');
+    window.scrollTo(0, 0);
+  } catch (error) {
+    notice = message(error);
+    tg?.HapticFeedback?.notificationOccurred('error');
+    if (notice.includes('недоступно')) await loadSlots();
+  } finally { saving = false; render(); }
+}
+
+function confirmAction(text: string) {
+  return new Promise<boolean>(resolve => {
+    if (insideTelegram && tg?.isVersionAtLeast('6.2') && tg.showConfirm) tg.showConfirm(text, resolve);
+    else resolve(window.confirm(text));
+  });
+}
+
+async function changeStatus(id: string, action: 'completed' | 'cancelled') {
+  if (saving) return;
+  saving = true;
+  try {
+    if (!await confirmAction(action === 'completed' ? 'Отметить визит завершённым и начислить бонусы?' : 'Отменить эту запись?')) return;
+    if (crm) {
+      await api('/api/crm/status', {id, action});
+      await loadCrm();
+    } else {
+      const updated = await api<Booking>('/api/bookings/' + id + '/cancel', {});
+      const previous = data.bookings.find(item => item.id === id);
+      if (previous?.status === 'confirmed') data.profile.balance += updated.used;
+      data.bookings = data.bookings.map(item => item.id === id ? updated : item);
+    }
+    notice = action === 'completed' ? 'Визит завершён, бонусы начислены' : 'Запись отменена';
+  } catch (error) { notice = message(error); }
+  finally { saving = false; render(); }
+}
+
+const actions: Record<string, () => void> = {
+  start: () => start(),
+  location: () => start(),
+  winter: () => { go('services'); document.querySelector('#winter')?.scrollIntoView(); },
+  edit: () => { step = 1; resetSelection(); render(); },
+  next: () => { if (screen === 'booking' && step === 1) { step = 2; void loadSlots(); window.scrollTo(0, 0); } },
+  confirm: () => void reserve(),
+  'retry-slots': () => void loadSlots(),
+  'crm-refresh': () => void loadCrm(),
+  dismiss: () => { notice = ''; render(); },
+};
+
+root.addEventListener('click', event => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+  if (!button || button.disabled || (saving && !button.dataset.complete && !button.dataset.cancel)) return;
+  const fields = button.dataset;
+  if (fields.screen) { if (crm) location.href = homeUrl; else go(fields.screen as Screen); }
+  else if (fields.action) actions[fields.action]?.();
+  else if (fields.service) start(fields.service);
+  else if (fields.master) { master = fields.master; resetSelection(); render(); }
+  else if (fields.month) { if (crm) crmMonth = fields.month; else month = fields.month; render(); }
+  else if (fields.date) { if (crm) { crmDate = fields.date; void loadCrm(); } else { date = fields.date; void loadSlots(); } }
+  else if (fields.slot) { selected = Number(fields.slot); key = ''; tg?.HapticFeedback?.selectionChanged(); render(); }
+  else if (fields.complete) void changeStatus(fields.complete, 'completed');
+  else if (fields.cancel) void changeStatus(fields.cancel, 'cancelled');
+  else if (fields.repeat) {
+    const item = data.bookings.find(entry => entry.id === fields.repeat);
+    if (item) start(undefined, item);
+  }
+});
+root.addEventListener('change', event => {
+  const input = event.target as HTMLInputElement;
+  if (saving) return;
+  if (input.id === 'branch') { branch = input.value; master = masters.find(item => item.branch === branch)!.id; resetSelection(); render(); }
+  if (input.id === 'service') { service = input.value; resetSelection(); render(); }
+  if (input.id === 'spend') { spend = input.checked; key = ''; render(); }
+  if (input.id === 'crm-date' && input.value) { crmDate = input.value; crmMonth = crmDate.slice(0, 7); void loadCrm(); }
+  if (input.id === 'crm-branch') { crmBranch = input.value; void loadCrm(); }
+});
+root.addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.target as HTMLFormElement;
+  if (form.id === 'crm-key') {
+    crmKey = String(new FormData(form).get('key') ?? '');
+    sessionStorage.setItem('forma-crm-key', crmKey);
+    void loadCrm();
+  }
+});
+
+function syncTelegram() {
+  if (!insideTelegram || !tg) return;
+  document.documentElement.dataset.telegramTheme = tg.colorScheme ?? 'dark';
+  const color = tg.colorScheme === 'light' ? '#191915' : '#131310';
+  tg.setHeaderColor?.(color);
+  tg.setBackgroundColor?.(color);
+  if (tg.isVersionAtLeast('7.10')) tg.setBottomBarColor?.(color);
+  const top = (tg.safeAreaInset?.top ?? 0) + (tg.contentSafeAreaInset?.top ?? 0);
+  const bottom = (tg.safeAreaInset?.bottom ?? 0) + (tg.contentSafeAreaInset?.bottom ?? 0);
+  document.documentElement.style.setProperty('--tg-top', (tg.isFullscreen ? top : 0) + 'px');
+  document.documentElement.style.setProperty('--tg-bottom', (tg.isFullscreen ? bottom : 0) + 'px');
+}
+
+async function init() {
+  try {
+    data = await api<Bootstrap>('/api/bootstrap');
+    date = (query.get('repeat') ? dateKey(timestamp(data.today) + DAY) : data.today);
+    month = date.slice(0, 7);
+    crmDate = data.today;
+    crmMonth = crmDate.slice(0, 7);
+    if (crm) { void loadCrm(); return; }
+    const repeat = data.bookings.find(item => item.id === query.get('repeat'));
+    if (repeat) start(undefined, repeat);
+    else render();
+  } catch (error) {
+    root.innerHTML = '<main class="main"><section class="panel empty" role="alert"><h1>FORMA</h1><p>' +
+      safe(message(error)) + '</p><button class="primary" id="retry">Повторить</button></section></main>';
+    document.querySelector('#retry')?.addEventListener('click', () => void init());
+  }
+}
+
+if (insideTelegram && tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.isVersionAtLeast('7.7')) tg.disableVerticalSwipes?.();
+  if (tg.isVersionAtLeast('8.0')) {
+    try { tg.requestFullscreen?.(); } catch { tg.expand(); }
+  }
+  for (const event of ['themeChanged','safeAreaChanged','contentSafeAreaChanged','fullscreenChanged','fullscreenFailed']) tg.onEvent?.(event, syncTelegram);
+  syncTelegram();
+  tg.BackButton.onClick(() => { if (saving) return; if (screen === 'booking' && step === 2 && !confirmed) actions.edit(); else go('home'); });
+  tg.MainButton.onClick(() => { if (step === 1) actions.next(); else void reserve(); });
+}
+void init();

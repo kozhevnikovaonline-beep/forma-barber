@@ -1,0 +1,152 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { readFile, mkdir } from 'node:fs/promises';
+import { dirname, extname, resolve } from 'node:path';
+import { branches, dateKey, DAY, masters, services, tiers, timestamp } from './catalog.js';
+import { verifyInitData, equal, type Identity } from './telegram-auth.js';
+import { AppError, openStore, type Booking } from './store.js';
+import { createBot } from './bot.js';
+
+const port = Number(process.env.PORT || 3439);
+const demo = process.env.DEMO_MODE === 'true';
+const token = process.env.BOT_TOKEN ?? '';
+const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET ?? '';
+const publicUrl = process.env.PUBLIC_URL?.replace(/\/$/, '') ?? '';
+const admins = new Set((process.env.CRM_ADMIN_IDS ?? '').split(',').map(id => id.trim()).filter(Boolean));
+const demoCrmKey = process.env.DEMO_CRM_KEY ?? '';
+if (!demo && (!token || !/^https:\/\/[^/]+$/.test(publicUrl) || !/^[\w-]{16,256}$/.test(webhookSecret) || !admins.size)) {
+  throw new Error('Для рабочего режима задайте BOT_TOKEN, PUBLIC_URL, TELEGRAM_WEBHOOK_SECRET и CRM_ADMIN_IDS');
+}
+const path = resolve(process.env.DATABASE_PATH || 'data/forma.sqlite');
+await mkdir(dirname(path), {recursive: true});
+const store = openStore(path);
+if (demo) store.seed();
+const bot = !demo ? createBot(store, {token, url: publicUrl, admins}) : undefined;
+const requests = new Map<string, {count: number; until: number}>();
+setInterval(() => {
+  for (const [key, item] of requests) if (item.until < Date.now()) requests.delete(key);
+}, 60_000).unref();
+
+function json(res: ServerResponse, data: unknown, status = 200) {
+  res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
+  res.end(JSON.stringify(data));
+}
+
+async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw new AppError(415, 'Ожидается JSON');
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 64_000) throw new AppError(413, 'Запрос слишком большой');
+    chunks.push(chunk);
+  }
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString());
+    if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error();
+    return value;
+  } catch { throw new AppError(400, 'Проверьте формат запроса'); }
+}
+
+function identity(req: IncomingMessage, res: ServerResponse): Identity {
+  if (!demo) {
+    const account = verifyInitData(String(req.headers.authorization ?? '').replace(/^tma /, ''), token);
+    if (!account) throw new AppError(401, 'Откройте приложение из Telegram или перезапустите его');
+    return account;
+  }
+  const session = /(?:^|;\s*)forma_demo=([a-f0-9-]{36})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
+  const id = session ?? randomUUID();
+  if (!session) {
+    res.setHeader('Set-Cookie', 'forma_demo=' + id + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000' + (publicUrl ? '; Secure' : ''));
+  }
+  return {id: 'demo-' + id, name: 'Александр'};
+}
+
+const types: Record<string, string> = {'.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.jpg':'image/jpeg'};
+const publicFiles = new Map([
+  ['/', 'public/index.html'], ['/crm', 'public/index.html'], ['/style.css', 'public/style.css'],
+  ['/client.js', 'dist/client.js'], ['/catalog.js', 'dist/catalog.js'],
+  ['/hero.jpg', 'public/hero.jpg'], ['/winter.jpg', 'public/winter.jpg'],
+]);
+
+const server = createServer(async (req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://images.unsplash.com; base-uri 'none'; object-src 'none'");
+  try {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const route = url.pathname;
+    const method = req.method;
+    if (method === 'GET' && route === '/api/health') return json(res, {ok: true});
+    if (method === 'POST' && route === '/api/telegram') {
+      if (!bot || !equal(String(req.headers['x-telegram-bot-api-secret-token'] ?? ''), webhookSecret)) throw new AppError(403, 'Доступ закрыт');
+      await bot.update(await body(req));
+      return json(res, {ok: true});
+    }
+    if (route.startsWith('/api/')) {
+      const now = Date.now();
+      const ip = req.socket.remoteAddress ?? '';
+      const key = demo ? ip : String(req.headers['x-forwarded-for'] ?? ip).split(',').at(-1)?.trim() ?? ip;
+      const rate = requests.get(key);
+      if (!rate || rate.until <= now) requests.set(key, {count: 1, until: now + 60_000});
+      else if (++rate.count > 240) throw new AppError(429, 'Слишком много запросов. Подождите минуту');
+      if (method === 'POST') {
+        const origin = req.headers.origin;
+        if (origin && origin !== (publicUrl || 'http://' + req.headers.host)) throw new AppError(403, 'Недопустимый источник запроса');
+      }
+      const user = identity(req, res);
+      store.customer(user, demo ? undefined : user.id);
+      if (method === 'GET' && route === '/api/bootstrap') {
+        return json(res, {branches, masters, services, tiers, demo, today: dateKey(now), last: dateKey(now + 30 * DAY),
+          profile: store.profile(user.id), bookings: store.upcoming(user.id)});
+      }
+      if (method === 'GET' && route === '/api/slots') {
+        const fields = url.searchParams;
+        return json(res, store.slots(fields.get('master'), fields.get('service'), fields.get('date')));
+      }
+      if (method === 'POST' && route === '/api/bookings') {
+        const booking = store.book(user, await body(req), Date.now(), demo);
+        void bot?.processJobs().catch(() => console.error('Ошибка обработки очереди Telegram'));
+        return json(res, booking, 201);
+      }
+      const cancel = /^\/api\/bookings\/([a-f0-9-]{36})\/cancel$/.exec(route);
+      if (method === 'POST' && cancel) return json(res, store.change(cancel[1], 'cancelled', user.id));
+      if (route.startsWith('/api/crm/')) {
+        const canManage = demo ? (!publicUrl || (demoCrmKey.length >= 16 && equal(String(req.headers['x-demo-crm-key'] ?? ''), demoCrmKey))) : admins.has(user.id);
+        if (!canManage) throw new AppError(403, 'Откройте CRM командой /crm из аккаунта администратора');
+        if (method === 'GET' && route === '/api/crm/bookings') {
+          const date = url.searchParams.get('date') ?? '';
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(timestamp(date)) || dateKey(timestamp(date)) !== date) throw new AppError(400, 'Выберите дату');
+          const branch = url.searchParams.get('branch') ?? '';
+          if (branch && !branches.some(item => item.id === branch)) throw new AppError(400, 'Выберите филиал');
+          const start = timestamp(date);
+          const rows = store.db.prepare(`SELECT * FROM bookings WHERE start>=? AND start<? AND (?='' OR branch=?)
+            AND (?='' OR customer=?) ORDER BY start`).all(start, start + DAY, branch, branch, demo ? user.id : '', demo ? user.id : '') as Booking[];
+          return json(res, rows);
+        }
+        if (method === 'POST' && route === '/api/crm/status') {
+          const input = await body(req);
+          if (typeof input.id !== 'string') throw new AppError(400, 'Выберите запись');
+          if (demo && !store.upcoming(user.id).some(item => item.id === input.id)) throw new AppError(404, 'Запись не найдена');
+          return json(res, store.change(input.id, input.action));
+        }
+      }
+      throw new AppError(404, 'Адрес не найден');
+    }
+    const file = publicFiles.get(route);
+    if ((method !== 'GET' && method !== 'HEAD') || !file) throw new AppError(404, 'Страница не найдена');
+    const data = await readFile(resolve(file));
+    res.writeHead(200, {'Content-Type': types[extname(file)], 'Cache-Control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=3600'});
+    res.end(method === 'HEAD' ? undefined : data);
+  } catch (error) {
+    if (error instanceof AppError) return json(res, {error: error.message}, error.status);
+    console.error('Ошибка обработки запроса', error instanceof Error ? error.name : 'Unknown');
+    json(res, {error: 'Не удалось выполнить запрос. Попробуйте ещё раз'}, 500);
+  }
+});
+server.listen(port, process.env.HOST || (demo && !publicUrl ? '127.0.0.1' : '0.0.0.0'), () => console.log('FORMA · http://localhost:' + port));
+if (bot) {
+  const tick = () => void bot.processJobs().catch(() => console.error('Ошибка обработки очереди Telegram'));
+  tick();
+  setInterval(tick, 15_000).unref();
+}
