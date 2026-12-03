@@ -67,10 +67,11 @@ p {line-height:1.55}
 .club-copy small,.club-value small,.winter-card small,.service-card small,.choice small {display:block;color:var(--muted);margin-top:4px}
 .club-value {margin-left:auto;text-align:right;color:var(--gold);font-weight:800;font-size:1.55rem;line-height:1}
 .club-value small {font-weight:600;font-size:.78rem}
-.winter-card {border-color:#f3d28b;color:var(--ink);background:linear-gradient(110deg,#f5d991,var(--gold) 60%,#cf9f4f)}
+.winter-card,.panel.promo,.choice[aria-pressed=true] {border-color:var(--gold);background:#322a1b}
+.winter-card.first-offer {border-color:#f3d28b;color:var(--ink);background:linear-gradient(110deg,#f5d991,var(--gold) 60%,#cf9f4f)}
 .demo-footer {margin-top:20px;font-size:.9rem;text-align:right}
 .winter-card strong {margin-top:6px;font-size:clamp(1.04rem,3vw,1.26rem)}
-.winter-card > svg,.winter-card .eyebrow,.winter-card small {color:#3e2a13}
+.winter-card.first-offer > svg,.winter-card.first-offer .eyebrow,.winter-card.first-offer small {color:#3e2a13}
 .discount-badge {display:inline-block;padding:2px 8px;border-radius:7px;background:var(--ink);color:#f5d991;font-weight:800;white-space:nowrap}
 .popular {margin-top:24px}
 .section-head {display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
@@ -118,7 +119,6 @@ fieldset {padding:0;margin:0;border:0;min-width:0}
 legend {margin-bottom:8px}
 select,input:not([type=checkbox]) {min-height:44px;border-radius:10px;border:1px solid var(--line);padding:0 12px;background:var(--raised);color:var(--text);width:100%;font-size:1rem}
 .choice {display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;border-radius:12px;border:1px solid var(--line);background:var(--raised);padding:12px}
-.choice[aria-pressed=true] {border-color:var(--gold);background:#322a1b}
 .choice b {color:var(--gold);white-space:nowrap}
 .summary {display:grid;gap:10px}
 .summary .primary {margin-top:4px}
@@ -131,6 +131,7 @@ input[type=checkbox] {accent-color:var(--gold);width:20px;height:20px}
 .price-breakdown dt {color:var(--muted)}
 .price-breakdown dd {margin:0;font-weight:800;white-space:nowrap}
 .price-breakdown .price-discount dt,.price-breakdown .price-discount dd {color:var(--gold)}
+.price-breakdown .price-discount {background:#322a1b;border-radius:8px;padding:6px 8px}
 .price-breakdown .total {margin-top:4px;padding-bottom:0}
 .price-breakdown .total dt {color:var(--text);font-weight:700}
 .price-breakdown .total dd {color:var(--gold);font-size:1.18rem}
@@ -162,9 +163,11 @@ input[type=checkbox] {accent-color:var(--gold);width:20px;height:20px}
 .crm-metrics {grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
 .crm-metrics .panel {display:grid;gap:6px}
 .crm-metrics strong {color:var(--gold);font-size:1.3rem}
-.clients-table {overflow:auto;margin:10px 0}
-.clients-table table {width:100%;border-collapse:collapse;text-align:left}
-.clients-table td,.clients-table th {padding:9px;border-bottom:1px solid var(--line)}
+.client-cards {display:grid;gap:8px;margin:10px 0}
+.client-card {padding:12px;border:1px solid var(--line);border-radius:12px}
+.client-card summary {color:var(--text)}
+.client-history {margin:8px 0;padding-inline-start:20px}
+.unavailable-times {margin-top:10px;color:var(--muted);font-size:.85rem}
 .days button.no-windows {color:#cca599;background:repeating-linear-gradient(135deg,#241a17,#241a17 5px,#32241e 5px,#32241e 7px)}
 #crm-key {margin-top:12px;margin-bottom:0}
 @media (max-width:720px) {

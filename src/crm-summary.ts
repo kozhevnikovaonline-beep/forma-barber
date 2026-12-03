@@ -1,16 +1,18 @@
 import {dateKey,DAY,masters,services,timestamp} from './catalog.js';
 import type {Booking} from './store.js';
 
-type Visit = Pick<Booking,'customer'|'name'|'branch'|'service'|'master'|'start'|'price'|'status'>;
+type Visit = Pick<Booking,'customer'|'name'|'branch'|'service'|'master'|'start'|'price'|'status'> & {balance?:number};
+type Client = {name:string; visits:number; last:number; total:number; lastCompleted:number|null; next:number|null; balance:number; history:Visit[]};
 
 export function crmSummary(visits:Visit[],branch:string,now:number) {
   const start = timestamp(dateKey(now - 29 * DAY));
   const end = timestamp(dateKey(now + DAY));
-  const rows = visits.filter(visit => (!branch || visit.branch === branch) && visit.start >= start && visit.start < end);
+  const directory = visits.filter(visit => (!branch || visit.branch === branch) && visit.start >= timestamp(dateKey(now - 364 * DAY)) && visit.start < timestamp(dateKey(now + 31 * DAY)));
+  const rows = directory.filter(visit => visit.start >= start && visit.start < end);
   const completed = rows.filter(visit => visit.status === 'completed');
-  const totals = new Map<string,{name:string; visits:number; last:number; total:number}>();
-  for (const visit of rows) {
-    const client = totals.get(visit.customer) ?? {name:visit.name,visits:0,last:visit.start,total:0};
+  const totals = new Map<string,Client>();
+  for (const visit of directory) {
+    const client = totals.get(visit.customer) ?? {name:visit.name,visits:0,last:visit.start,total:0,lastCompleted:null,next:null,balance:visit.balance ?? 0,history:[]};
     if (visit.start >= client.last) {
       client.last = visit.start;
       client.name = visit.name;
@@ -18,27 +20,35 @@ export function crmSummary(visits:Visit[],branch:string,now:number) {
     if (visit.status === 'completed') {
       client.visits++;
       client.total += visit.price;
+      client.lastCompleted = Math.max(client.lastCompleted ?? 0,visit.start);
     }
+    if (visit.status === 'confirmed' && visit.start > now) client.next = Math.min(client.next ?? visit.start,visit.start);
+    client.history.push(visit);
     totals.set(visit.customer,client);
   }
+  const revenue = completed.reduce((sum,row) => sum + row.price,0);
+  const completedClients = new Set(directory.filter(visit => visit.status === 'completed' && visit.start < start).map(visit => visit.customer));
   return {
     count:rows.length, completed:completed.length,
-    revenue:completed.reduce((sum,row) => sum + row.price,0),
+    revenue, average:completed.length ? Math.round(revenue / completed.length) : 0,
+    returning:new Set(completed.filter(visit => completedClients.has(visit.customer)).map(visit => visit.customer)).size,
     cancelled:rows.filter(row => row.status === 'cancelled').length,
-    clients:[...totals.values()].sort((a,b) => b.last - a.last).slice(0,50),
+    clients:[...totals.values()].sort((a,b) => b.last - a.last).slice(0,100).map(client => ({
+      ...client, history:client.history.sort((a,b) => b.start - a.start).slice(0,8).map(({start,service,branch,status,price}) => ({start,service,branch,status,price})),
+    })),
   };
 }
 
 export function sampleHistory(now:number): Visit[] {
   const names = ['Виктор Соколов','Павел Орлов','Михаил Крылов','Роман Чернов','Сергей Новиков','Тимур Лавров'];
-  return Array.from({length:18},(_,index) => {
+  return Array.from({length:24},(_,index) => {
     const customer = index % names.length;
     const master = masters[index % masters.length];
     const service = services[(index + Math.floor(index / 4)) % services.length];
     return {
       customer:'sample-' + customer,name:names[customer],branch:master.branch,master:master.id,service:service.id,
-      start:timestamp(dateKey(now - (index + 1) * DAY),'13:00'),
-      price:service.prices[master.tier],status:index % 7 === 0 ? 'cancelled' : 'completed',
+      start:timestamp(dateKey(now - (index < 18 ? index + 1 : index + 17) * DAY),'13:00'),
+      price:service.prices[master.tier],balance:120 + customer * 65,status:index % 7 === 0 ? 'cancelled' : 'completed',
     };
   });
 }

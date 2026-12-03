@@ -11,11 +11,13 @@ import { createBot } from './bot.js';
 
 const port = Number(process.env.PORT || 3439);
 const demo = process.env.DEMO_MODE === 'true';
+const sharedDemo = demo && process.env.DEMO_SHARED === 'true';
 const token = process.env.BOT_TOKEN ?? '';
 const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET ?? '';
 const publicUrl = process.env.PUBLIC_URL?.replace(/\/$/, '') ?? '';
 const admins = new Set((process.env.CRM_ADMIN_IDS ?? '').split(',').map(id => id.trim()).filter(Boolean));
 const demoCrmKey = process.env.DEMO_CRM_KEY ?? '';
+if (sharedDemo && demoCrmKey.length < 16) throw new Error('Для общего демо задайте DEMO_CRM_KEY длиной от 16 символов');
 if (!demo && (!token || !/^https:\/\/[^/]+$/.test(publicUrl) || !/^[\w-]{16,256}$/.test(webhookSecret) || !admins.size)) {
   throw new Error('Для рабочего режима задайте BOT_TOKEN, PUBLIC_URL, TELEGRAM_WEBHOOK_SECRET и CRM_ADMIN_IDS');
 }
@@ -60,7 +62,7 @@ function identity(req: IncomingMessage, res: ServerResponse): Identity {
   if (!session) {
     res.setHeader('Set-Cookie', 'forma_demo=' + id + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000' + (publicUrl ? '; Secure' : ''));
   }
-  return {id: 'demo-' + id, name: 'Александр'};
+  return {id: (sharedDemo ? 'demo-network:' : 'demo-') + id, name: 'Александр'};
 }
 
 const types: Record<string, string> = {'.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.jpg':'image/jpeg'};
@@ -97,7 +99,7 @@ const server = createServer(async (req, res) => {
         if (origin && origin !== (publicUrl || 'http://' + req.headers.host)) throw new AppError(403, 'Недопустимый источник запроса');
       }
       const user = identity(req, res);
-      const scope = demo ? user.id : '';
+      const scope = sharedDemo ? 'demo-network' : demo ? user.id : '';
       store.customer(user, demo ? undefined : user.id);
       if (method === 'GET' && route === '/api/bootstrap') {
         return json(res, {branches, masters:store.team(scope).masters, services, tiers, demo, today: dateKey(now), last: dateKey(now + 30 * DAY),
@@ -118,7 +120,8 @@ const server = createServer(async (req, res) => {
       const cancel = /^\/api\/bookings\/([a-f0-9-]{36})\/cancel$/.exec(route);
       if (method === 'POST' && cancel) return json(res, store.change(cancel[1], 'cancelled', user.id));
       if (route.startsWith('/api/crm/')) {
-        const canManage = demo ? (!publicUrl || (demoCrmKey.length >= 16 && equal(String(req.headers['x-demo-crm-key'] ?? ''), demoCrmKey))) : admins.has(user.id);
+        const canManage = demo ? ((!sharedDemo && !publicUrl) ||
+          (demoCrmKey.length >= 16 && equal(String(req.headers['x-demo-crm-key'] ?? ''), demoCrmKey))) : admins.has(user.id);
         if (!canManage) throw new AppError(403, 'Откройте CRM командой /crm из аккаунта администратора');
         if (method === 'GET' && route === '/api/crm/team') return json(res,store.team(scope));
         if (method === 'POST' && route === '/api/crm/masters') return json(res,store.createMaster(await body(req),scope),201);
@@ -135,9 +138,10 @@ const server = createServer(async (req, res) => {
         if (method === 'GET' && route === '/api/crm/summary') {
           const branch = url.searchParams.get('branch') ?? '';
           if (branch && !branches.some(item => item.id === branch)) throw new AppError(400,'Выберите филиал');
-          const rows = store.db.prepare(`SELECT customer,name,branch,service,master,start,price,status FROM bookings
-            WHERE start>=? AND start<? AND (?='' OR customer=? OR instr(customer,? || ':manual:')=1)`)
-            .all(timestamp(dateKey(now - 29 * DAY)),timestamp(dateKey(now + DAY)),scope,scope,scope) as Booking[];
+          const rows = store.db.prepare(`SELECT b.customer,c.name,b.branch,b.service,b.master,b.start,b.price,b.status,c.balance
+            FROM bookings b JOIN customers c ON c.id=b.customer
+            WHERE b.start>=? AND b.start<? AND (?='' OR b.customer=? OR instr(b.customer,? || ':')=1)`)
+            .all(timestamp(dateKey(now - 364 * DAY)),timestamp(dateKey(now + 31 * DAY)),scope,scope,scope) as (Booking & {balance:number})[];
           return json(res,crmSummary(demo ? [...rows,...sampleHistory(now)] : rows,branch,now));
         }
         if (method === 'GET' && route === '/api/crm/bookings') {
@@ -147,7 +151,7 @@ const server = createServer(async (req, res) => {
           if (branch && !branches.some(item => item.id === branch)) throw new AppError(400, 'Выберите филиал');
           const start = timestamp(date);
           const rows = store.db.prepare(`SELECT * FROM bookings WHERE start>=? AND start<? AND (?='' OR branch=?)
-            AND (?='' OR customer=? OR instr(customer,? || ':manual:')=1)
+            AND (?='' OR customer=? OR instr(customer,? || ':')=1)
             ORDER BY start`).all(start,start + DAY,branch,branch,scope,scope,scope) as Booking[];
           return json(res, rows);
         }

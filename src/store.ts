@@ -91,7 +91,7 @@ export function openStore(path: string) {
       const value = team(scope);
       const master = typeof input.master === 'string' ? input.master : '';
       const rows = db.prepare(`SELECT start,end FROM bookings WHERE master=? AND status='confirmed' AND end>?
-        AND (?='' OR customer=? OR instr(customer,? || ':manual:')=1)`).all(master,now,scope,scope,scope) as {start:number;end:number}[];
+        AND (?='' OR customer=? OR instr(customer,? || ':')=1)`).all(master,now,scope,scope,scope) as {start:number;end:number}[];
       configureShift(value,input,rows);
       saveTeam(scope,value);
       return value;
@@ -118,7 +118,7 @@ export function openStore(path: string) {
     const open = timestamp(date);
     const close = open + DAY;
     const intervals = db.prepare(`SELECT start,end FROM bookings WHERE master=? AND start<? AND end>? AND status!='cancelled'
-      AND id!=? AND (?='' OR customer=? OR instr(customer,? || ':manual:')=1)
+      AND id!=? AND (?='' OR customer=? OR instr(customer,? || ':')=1)
       UNION ALL SELECT start,end FROM blocked WHERE master=? AND start<? AND end>? AND ?=''`)
       .all(master.id,close,open,moving?.id ?? '',scope,scope,scope,master.id,close,open,scope) as {start: number; end: number}[];
     if (scope) intervals.push(...demoBusy(date,now,master.id));
@@ -193,7 +193,7 @@ export function openStore(path: string) {
 
   function crmBooking(id:unknown,scope = '') {
     if (typeof id !== 'string') throw new AppError(400,'Выберите запись');
-    const row = db.prepare(`SELECT * FROM bookings WHERE id=? AND (?='' OR customer=? OR instr(customer,? || ':manual:')=1)`)
+    const row = db.prepare(`SELECT * FROM bookings WHERE id=? AND (?='' OR customer=? OR instr(customer,? || ':')=1)`)
       .get(id,scope,scope,scope) as Booking | undefined;
     if (!row) throw new AppError(404,'Запись не найдена');
     return row;

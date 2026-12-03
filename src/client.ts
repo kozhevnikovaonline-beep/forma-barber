@@ -141,7 +141,7 @@ function holidayOffer() {
 
 function firstOffer() {
   return data.bookings.some(item => item.status !== 'cancelled') ? '' :
-    '<button class="winter-card" data-action="start"><span><span class="eyebrow">ПЕРВЫЙ ВИЗИТ</span>' +
+    '<button class="winter-card first-offer" data-action="start"><span><span class="eyebrow">ПЕРВЫЙ ВИЗИТ</span>' +
     '<strong><span class="discount-badge">−15%</span> на первое посещение</strong>' +
     '<small>Применяется автоматически при записи</small></span>' + icon('right') + '</button>';
 }
@@ -241,13 +241,16 @@ function booking() {
     <label>Услуга<select id="service">${services.map(item => '<option value="' + item.id + '" ' + (service === item.id ? 'selected' : '') + '>' + item.name + '</option>').join('')}</select></label>
     <fieldset><legend>Мастер</legend>${data.masters.filter(item => item.branch === branch).map(item =>
       `<button class="choice" aria-pressed="${item.id === master}" data-master="${item.id}"><span><strong>${safe(item.name)}</strong><small>${tiers[item.tier]}</small></span><b>${rub(pickedService().prices[item.tier])}</b></button>`).join('')}</fieldset></section>`;
+  const freeSlots = slots.filter(slot => slot.status === 'free');
+  const blockedStarts = slots.filter(slot => slot.status === 'busy');
   const timetable = `<section class="panel times"><h2>Время визита</h2><p>${fullDate.format(timestamp(date))} · Москва · ${pickedService().minutes} мин</p>
     ${slotsLoading ? '<div role="status" class="empty">Проверяем свободное время…</div>' :
       slotError ? '<div role="alert" class="error">' + safe(slotError) + ' <button class="text-button" data-action="retry-slots">Повторить</button></div>' :
-      '<div class="slots">' + slots.map(slot => '<button data-slot="' + slot.start + '" ' + (slot.status !== 'free' ? 'disabled' : '') + ' aria-pressed="' + (slot.start === selected) + '">' +
-        clock.format(slot.start) + (slot.status === 'busy' ? '<small>занято</small>' : slot.status === 'past' ? '<small>прошло</small>' :
-          '<small>до ' + clock.format(slot.end) + '</small>') + '</button>').join('') + '</div>' +
-      (!slots.some(slot => slot.status === 'free') ? '<p class="muted">Свободного времени нет. Выберите другой день.</p>' : '')}</section>`;
+      '<div class="slots">' + freeSlots.map(slot => '<button data-slot="' + slot.start + '" aria-pressed="' + (slot.start === selected) + '">' +
+        clock.format(slot.start) + '<small>до ' + clock.format(slot.end) + '</small></button>').join('') + '</div>' +
+      (!freeSlots.length ? '<p class="muted">Нет окон нужной длительности. Выберите другой день.</p>' : '') +
+      (blockedStarts.length ? '<details class="unavailable-times"><summary>Занято или недостаточно времени</summary><p>' +
+        blockedStarts.map(slot => clock.format(slot.start)).join(' · ') + '</p></details>' : '')}</section>`;
   return `<section class="page-head"><span class="eyebrow">ОНЛАЙН-ЗАПИСЬ</span><h1>${step === 1 ? 'Ваш визит' : 'Дата и время'}</h1>
     <div class="step-row"><button data-action="edit" ${step === 1 ? 'aria-current="step"' : ''}>Филиал и мастер</button><span>·</span><button data-action="next" ${step === 2 ? 'aria-current="step"' : ''}>Дата и время</button></div></section>
     <div class="booking-grid">${step === 1 ? picker : '<div class="schedule">' + calendar() + timetable + '</div>'}
@@ -524,6 +527,17 @@ root.addEventListener('change', event => {
     delete form.dataset.requestId;
     if (['master','service','move-date'].includes(input.name)) void loadManualSlots();
   }
+});
+root.addEventListener('input',event => {
+  const input = event.target as HTMLInputElement;
+  if (input.id !== 'crm-client-search') return;
+  const query = input.value.trim().toLocaleLowerCase('ru');
+  let found = false;
+  for (const card of root.querySelectorAll<HTMLElement>('.client-card')) {
+    card.hidden = !card.dataset.client?.includes(query);
+    if (!card.hidden) found = true;
+  }
+  root.querySelector<HTMLElement>('#crm-search-empty')!.hidden = found;
 });
 root.addEventListener('submit', event => {
   event.preventDefault();

@@ -43,7 +43,17 @@ function handle(path: string, payload?: object): unknown {
   if (route === '/api/calendar') return Array.from({length:31},(_,index) => dateKey(now + index * DAY)).filter(day =>
     !availability(state,params.get('master') ?? '',params.get('service') ?? '',day,now).some(slot => slot.status === 'free'));
   if (route === '/api/crm/team') return state.team;
-  if (route === '/api/crm/summary') return crmSummary([...state.bookings,...sampleHistory(now)],params.get('branch') ?? '',now);
+  if (route === '/api/crm/summary') {
+    const balances = new Map<string,number>();
+    for (const visit of state.bookings) {
+      if (visit.status === 'completed') balances.set(visit.customer,(balances.get(visit.customer) ?? 0) + visit.earned);
+    }
+    balances.set('demo',state.balance);
+    return crmSummary([
+      ...state.bookings.map(row => ({...row,balance:balances.get(row.customer) ?? 0})),
+      ...sampleHistory(now),
+    ],params.get('branch') ?? '',now);
+  }
   if (route === '/api/crm/masters' && payload) {
     const master = addMaster(state.team,payload as Record<string,unknown>,crypto.randomUUID());
     save(state);

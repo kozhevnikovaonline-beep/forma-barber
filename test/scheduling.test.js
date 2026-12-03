@@ -53,6 +53,31 @@ test('cycle 2/2 and an override drive the same customer calendar', t => {
   assert.deepEqual(store.slots('anton','hair',offDay,now),[]);
 });
 
+test('shared demo blocks a short gap across two independent customers, only CRM can see both bookings', t => {
+  const store = openStore(':memory:');
+  t.after(() => store.db.close());
+  const scope = 'demo-network';
+  const now = timestamp('2026-12-07','09:00');
+  const date = dateKey(now + DAY);
+  const first = {id:scope + ':one',name:'Александр'};
+  const second = {id:scope + ':two',name:'Михаил'};
+  store.customer(first);
+  store.customer(second);
+  const {id:master} = store.createMaster({name:'Иван Романов',branch:'patriki',tier:0},scope);
+  store.shift(form(master,date,{shift:{open:'10:00',close:'13:00',breakStart:'',breakEnd:''}}),scope,now);
+  const input = (service,time) => ({master,service,date,start:timestamp(date,time),requestId:randomUUID(),spend:false});
+  const one = store.book(first,input('hair','10:30'),now,true,scope);
+  assert.equal(store.slots(master,'machine',date,now,scope)[0].status,'free');
+  assert.equal(store.slots(master,'hair',date,now,scope)[0].status,'busy');
+  assert.throws(() => store.book(second,input('hair','10:00'),now,true,scope),{status:409});
+  assert.throws(() => store.manualBooking({...input('hair','10:00'),name:'Роман'},scope,now),{status:409});
+  const two = store.book(second,input('machine','10:00'),now,true,scope);
+  assert.equal(two.end,one.start);
+  assert.deepEqual(store.upcoming(second.id).map(row => row.id),[two.id]);
+  assert.equal(store.crmBooking(one.id,scope).id,one.id);
+  assert.equal(store.crmBooking(two.id,scope).id,two.id);
+});
+
 test('demo includes fully occupied and partially occupied days over the next two weeks', () => {
   const now = timestamp('2026-12-07','09:00');
   const intervals = Array.from({length:14},(_, day) => demoBusy(dateKey(now + (day + 1)*DAY),now,'anton'));

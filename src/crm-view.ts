@@ -81,13 +81,23 @@ export function crmControls(team:Team, active:string, date:string, moving:Bookin
 }
 
 export function crmInsights(summary: ReturnType<typeof crmSummary>, demo:boolean) {
-  const stats = [['Записи',summary.count],['Завершено',summary.completed],['Отменено',summary.cancelled],['Сумма завершённых визитов',rub(summary.revenue)]];
+  const stats = [['Записи',summary.count],['Завершено',summary.completed],['Отменено',summary.cancelled],
+    ['Сумма завершённых визитов',rub(summary.revenue)],['Средний чек',rub(summary.average)],['Вернулись из прошлых периодов',summary.returning]];
+  const when = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
+  const label = (date:number|null) => date === null ? '—' : when.format(date);
+  const statuses = {confirmed:'Подтверждена',completed:'Завершена',cancelled:'Отменена'};
   return `<section class="crm-insights"><div class="section-head"><h2>Последние 30 дней</h2></div>
     <div class="crm-metrics">${stats.map(([title,value]) => `<div class="panel"><span>${title}</span><strong>${value}</strong></div>`).join('')}</div>
-    <details class="panel client-directory" open><summary>Клиенты за период</summary>
-      ${summary.clients.length ? '<div class="clients-table"><table><thead><tr><th>Клиент</th><th>Последняя запись</th><th>Визиты</th><th>Сумма</th></tr></thead><tbody>' +
-        summary.clients.map(client => `<tr><td>${escapeHtml(client.name)}</td><td>${new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',timeZone:'Europe/Moscow'}).format(client.last)}</td><td>${client.visits}</td><td>${rub(client.total)}</td></tr>`).join('') +
-        '</tbody></table></div>' : '<p>За этот период записей нет.</p>'}
+    <details class="panel client-directory" open><summary>Клиенты</summary>
+      ${summary.clients.length ? '<p class="muted">До 100 клиентов с записями за год или предстоящим визитом.</p><label>Поиск по имени<input type="search" id="crm-client-search"></label><div class="client-cards">' +
+        summary.clients.map(client => `<details class="client-card" data-client="${escapeHtml(client.name.toLocaleLowerCase('ru'))}">
+          <summary>${escapeHtml(client.name)} · ${client.balance} бонусов</summary>
+          <p>Завершено визитов за год: ${client.visits} · ${rub(client.total)}</p>
+          <p>Последний визит: ${label(client.lastCompleted)} · Следующая запись: ${label(client.next)}</p>
+          <ul class="client-history">${client.history.map(visit => `<li>${when.format(visit.start)} ·
+            ${services.find(service => service.id === visit.service)?.name ?? 'Визит'} ·
+            ${branches.find(branch => branch.id === visit.branch)?.name ?? ''} · ${statuses[visit.status]} · ${rub(visit.price)}</li>`).join('')}</ul>
+        </details>`).join('') + '</div><p id="crm-search-empty" hidden>Клиенты не найдены.</p>' : '<p>Записей пока нет.</p>'}
       ${demo ? '<small class="muted">В демонстрационной аналитике есть вымышленные прошлые визиты.</small>' : ''}
     </details></section>`;
 }
