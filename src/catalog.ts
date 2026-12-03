@@ -40,8 +40,9 @@ export function priceLines({ list_price, discount, used, price }: VisitPrice) {
     label: list_price == null && used > 0 ? 'Стоимость до списания бонусов' :
       list_price == null ? 'Стоимость по записи' : 'Полная стоимость',
     amount: rub(list_price ?? price + used),
+    kind: 'base',
   }];
-  if (discount) lines.push({ label:'Праздничная скидка', amount:'−' + rub(discount) });
-  if (used) lines.push({ label:'Списанные бонусы', amount:'−' + rub(used) });
+  if (discount) lines.push({ label:'Праздничная скидка', amount:'−' + rub(discount), kind:'discount' });
+  if (used) lines.push({ label:'Списанные бонусы', amount:'−' + rub(used), kind:'bonus' });
   return lines;
 }

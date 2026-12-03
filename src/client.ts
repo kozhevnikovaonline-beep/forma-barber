@@ -124,6 +124,13 @@ function serviceCard(item: typeof services[number]) {
     '<span class="service-price"><b>от ' + rub(item.prices[0]) + '</b><small>' + item.minutes + ' мин</small></span></button>';
 }
 
+function holidayOffer() {
+  return `<button class="winter-card" data-action="winter">
+    <span><span class="eyebrow">15 ДЕКАБРЯ — 10 ЯНВАРЯ</span>
+    <strong><span class="discount-badge">−10%</span> на стрижку с бородой</strong>
+    <small>Праздничное предложение · 12% бонусами за визит</small></span>${icon('right')}</button>`;
+}
+
 function home() {
   return `<section class="hero">
     <div class="hero-inner"><span class="eyebrow hero-label"><i></i> МОСКВА · БАРБЕРШОП</span>
@@ -134,8 +141,8 @@ function home() {
     <span class="hero-caption">НЕФОРМАТ · БАРБЕРШОП</span>
   </section>
   <div class="feature-row">
+    ${holidayOffer()}
     <button class="club-card" data-screen="profile"><span class="tile-icon">${icon('spark')}</span><span class="club-copy"><strong>Бонусы за визиты</strong><small>Ваш баланс</small></span><span class="club-value">${data.profile.balance}<small>бонусов</small></span>${icon('right')}</button>
-    <button class="winter-card" data-action="winter"><span><span class="eyebrow">15 ДЕКАБРЯ — 10 ЯНВАРЯ</span><strong>Праздничные предложения</strong><small>12% бонусами · −10% на стрижку с бородой</small></span>${icon('right')}</button>
   </div>
   <section class="popular"><div class="section-head"><h2>Популярные услуги</h2><button class="text-button" data-screen="services">Весь каталог ${icon('right')}</button></div>
   <div class="service-grid">${services.slice(0, 2).map(serviceCard).join('')}</div></section>`;
@@ -148,13 +155,13 @@ function catalog() {
       <dl>${tiers.map((tier, index) => '<div><dt>' + tier + '</dt><dd>' + rub(item.prices[index]) + '</dd></div>').join('')}</dl>
       <button class="secondary" data-service="${item.id}">Выбрать услугу</button></article>`).join('')}</div>
     <section class="panel promo" id="winter"><span class="eyebrow">15 ДЕКАБРЯ — 10 ЯНВАРЯ</span><h2>Новый год в «НЕФОРМАТЕ»</h2>
-    <p>12% бонусами за любой завершённый визит и скидка 10% на стрижку с бородой. Условия применяются автоматически по дате визита.</p>
+    <p>Скидка 10% на стрижку с бородой и 12% бонусами за любой завершённый визит. Условия применяются автоматически по дате визита.</p>
     <button class="primary" data-service="combo">Выбрать стрижку с бородой</button></section>`;
 }
 
 function priceBreakdown(price: Parameters<typeof priceLines>[0], totalLabel: string) {
   return '<dl class="price-breakdown">' + priceLines(price).map(line =>
-    '<div><dt>' + line.label + '</dt><dd>' + line.amount + '</dd></div>').join('') +
+    '<div class="price-' + line.kind + '"><dt>' + line.label + '</dt><dd>' + line.amount + '</dd></div>').join('') +
     '<div class="total"><dt>' + totalLabel + '</dt><dd>' + rub(price.price) + '</dd></div></dl>';
 }
 
@@ -174,8 +181,9 @@ function visit(item: Booking, admin = false) {
 function profile() {
   const level = data.profile.visits >= 5 ? 'Постоянный · 10%' : data.profile.visits >= 2 ? 'Свой · 7%' : 'Участник · 5%';
   return `<section class="page-head"><span class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</span><h1>${safe(data.profile.name)}</h1></section>
-    <section class="panel membership"><span class="eyebrow">Бонусы за визиты</span><h2>${data.profile.balance} бонусов</h2><p>${level} · ${data.profile.visits} завершённых визитов</p>
-      <small>1 бонус = 1 ₽. Оплачивайте бонусами до 30% визита в любом филиале. Кешбэк начисляется после визита на оплаченную сумму.</small></section>
+    <div class="profile-benefits">${holidayOffer()}
+      <section class="panel membership"><span class="eyebrow">Бонусы за визиты</span><h2>${data.profile.balance} бонусов</h2><p>${level} · ${data.profile.visits} завершённых визитов</p>
+      <small>1 бонус = 1 ₽. Оплачивайте бонусами до 30% визита в любом филиале. Кешбэк начисляется после визита на оплаченную сумму.</small></section></div>
     <section class="popular"><div class="section-head"><h2>Мои записи</h2><button class="text-button" data-action="start">Новая запись</button></div>
       ${data.bookings.length ? data.bookings.map(item => visit(item)).join('') : '<div class="panel empty">Здесь появятся предстоящие визиты и история записей.</div>'}</section>`;
 }
@@ -223,9 +231,9 @@ function booking() {
     <div class="booking-grid">${step === 1 ? picker : '<div class="schedule">' + calendar() + timetable + '</div>'}
       <aside class="panel summary"><span class="eyebrow">ВАША ЗАПИСЬ</span><h2>${pickedService().name}</h2>
       <p>${pickedMaster().name} · ${branchName(branch)}</p><p>${pickedService().minutes} мин${selected ? ' · ' + fullDate.format(selected) + ', ' + clock.format(selected) : ''}</p>
-      ${step === 2 && offer.maxBonus ? '<label class="bonus-switch"><input type="checkbox" id="spend" ' + (spend ? 'checked' : '') + '> Списать ' + offer.maxBonus + ' бонусов</label>' : ''}
       ${step === 1 ? '<div class="total"><span>Полная стоимость</span><strong>' + rub(offer.listPrice) + '</strong></div>' :
         priceBreakdown({list_price:offer.listPrice, discount:offer.discount, used, price:due}, 'К оплате в барбершопе')}
+      ${step === 2 && offer.maxBonus ? '<label class="bonus-switch"><input type="checkbox" id="spend" ' + (spend ? 'checked' : '') + '> Списать ' + offer.maxBonus + ' бонусов</label>' : ''}
       ${step === 2 ? '<small class="muted">+' + Math.floor(due * offer.rate) + ' бонусов после визита</small>' : ''}
       <button class="primary" data-action="${step === 1 ? 'next' : 'confirm'}" ${saving || (step === 2 && (!selected || slotsLoading)) ? 'disabled' : ''}>${step === 1 ? 'Выбрать дату и время' : saving ? 'Подтверждаем…' : 'Подтвердить запись'}</button>
       </aside></div>`;

@@ -80,13 +80,13 @@ test('a booking preserves the list price, holiday discount and bonus deduction',
   const [visit] = store.upcoming(user.id);
   assert.equal(visit.price, 3660);
   assert.deepEqual(priceLines(visit), [
-    {label:'Полная стоимость', amount:rub(4600)},
-    {label:'Праздничная скидка', amount:'−' + rub(460)},
-    {label:'Списанные бонусы', amount:'−' + rub(480)},
+    {label:'Полная стоимость', amount:rub(4600), kind:'base'},
+    {label:'Праздничная скидка', amount:'−' + rub(460), kind:'discount'},
+    {label:'Списанные бонусы', amount:'−' + rub(480), kind:'bonus'},
   ]);
   assert.deepEqual(priceLines({...visit, list_price:null, discount:null}), [
-    {label:'Стоимость до списания бонусов', amount:rub(4140)},
-    {label:'Списанные бонусы', amount:'−' + rub(480)},
+    {label:'Стоимость до списания бонусов', amount:rub(4140), kind:'base'},
+    {label:'Списанные бонусы', amount:'−' + rub(480), kind:'bonus'},
   ]);
 });
 

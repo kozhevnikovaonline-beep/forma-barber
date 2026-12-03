@@ -58,17 +58,20 @@ p {line-height:1.55}
 .square:disabled {opacity:.3}
 .text-button {color:var(--gold);background:none;padding:0 3px;font-size:.9rem;text-align:left}
 .text-button svg {width:.88rem}
-.feature-row {display:grid;grid-template-columns:1fr 1.25fr;gap:16px;margin-top:18px}
+.feature-row,.profile-benefits {display:grid;gap:12px}
+.feature-row {margin-top:18px}
 .club-card,.winter-card {min-height:104px;text-align:left;border:1px solid var(--line);border-radius:18px;display:flex;align-items:center;gap:13px;padding:17px;background:var(--panel)}
+.club-card {min-height:78px}
 .club-card > svg,.winter-card > svg {margin-left:auto;color:var(--gold);width:16px}
 .club-copy strong,.winter-card strong {display:block;font-size:1.05rem;letter-spacing:-.02em}
 .club-copy small,.club-value small,.winter-card small,.service-card small,.choice small {display:block;color:var(--muted);margin-top:4px}
 .club-value {margin-left:auto;text-align:right;color:var(--gold);font-weight:800;font-size:1.55rem;line-height:1}
 .club-value small {font-weight:600;font-size:.78rem}
-.winter-card {background:linear-gradient(90deg,#272017 30%,#27201777),url('./winter.jpg') right 43% / cover}
+.winter-card {border-color:#ab5a54;background:linear-gradient(90deg,#572625 25%,#442020da 68%,#2c1716ab),url('./winter.jpg') right 43% / cover}
 .demo-footer {margin-top:20px;font-size:.9rem;text-align:right}
-.winter-card strong {margin-top:4px}
-.winter-card small {color:#e6dac4}
+.winter-card strong {margin-top:6px;color:#fff4de;font-size:clamp(1.04rem,3vw,1.26rem)}
+.winter-card small {color:#f5dfce}
+.discount-badge {display:inline-block;padding:2px 8px;border-radius:7px;background:var(--gold);color:var(--ink);font-weight:800;white-space:nowrap}
 .popular {margin-top:24px}
 .section-head {display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
 .service-grid,.catalog-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -127,6 +130,7 @@ input[type=checkbox] {accent-color:var(--gold);width:20px;height:20px}
 .price-breakdown div {display:flex;justify-content:space-between;align-items:center;gap:12px}
 .price-breakdown dt {color:var(--muted)}
 .price-breakdown dd {margin:0;font-weight:800;white-space:nowrap}
+.price-breakdown .price-discount dt,.price-breakdown .price-discount dd {color:var(--gold)}
 .price-breakdown .total {margin-top:4px;padding-bottom:0}
 .price-breakdown .total dt {color:var(--text);font-weight:700}
 .price-breakdown .total dd {color:var(--gold);font-size:1.18rem}
