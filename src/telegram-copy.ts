@@ -5,11 +5,11 @@ export const firstVisitOffer = 'На первый визит — скидка ' 
 
 const html = (text:string) => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 
-export function welcomePost(first:boolean) {
+export function welcomePost(first:boolean,offerText = firstVisitOffer) {
   return [
     '<b>Добро пожаловать в «НЕФОРМАТ» ✂️</b>',
     'Мужские стрижки, моделирование бороды и уход. Выберите филиал, мастера и удобное время. Стоимость и бонусы видны до подтверждения записи.',
-    ...(first ? ['<b>' + html(firstVisitOffer) + '</b>'] : []),
+    ...(first ? ['<b>' + html(offerText) + '</b>'] : []),
     'Подтверждение и напоминания придут в этот чат.',
   ].join('\n\n');
 }
@@ -36,7 +36,7 @@ export function bookingNotice(kind:NoticeKind, visit:Parameters<typeof priceLine
     '✂️ ' + html(display.service) + ' · ' + html(display.master),
     '📍 ' + html(display.address),
     '',
-    ...priceLines(visit).map(line => line.label + ' — ' + line.amount),
+    ...priceLines(visit).map(line => html(line.label) + ' — ' + line.amount),
     '<b>К оплате в барбершопе — ' + rub(visit.price) + '</b>',
   ].join('\n');
 }

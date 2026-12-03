@@ -1,8 +1,9 @@
 import {dateKey,DAY,masters,services,timestamp} from './catalog.js';
 import type {Booking} from './store.js';
+import {emptyContact,type Contact} from './operations.js';
 
-type Visit = Pick<Booking,'customer'|'name'|'branch'|'service'|'master'|'start'|'price'|'status'> & {balance?:number};
-type Client = {name:string; visits:number; last:number; total:number; lastCompleted:number|null; next:number|null; balance:number; history:Visit[]};
+type Visit = Pick<Booking,'customer'|'name'|'branch'|'service'|'master'|'start'|'price'|'status'|'service_name'> & {balance?:number} & Partial<Contact>;
+type Client = Contact & {name:string; visits:number; last:number; total:number; lastCompleted:number|null; next:number|null; balance:number; history:Visit[]};
 
 export function crmSummary(visits:Visit[],branch:string,now:number) {
   const start = timestamp(dateKey(now - 29 * DAY));
@@ -12,7 +13,8 @@ export function crmSummary(visits:Visit[],branch:string,now:number) {
   const completed = rows.filter(visit => visit.status === 'completed');
   const totals = new Map<string,Client>();
   for (const visit of directory) {
-    const client = totals.get(visit.customer) ?? {name:visit.name,visits:0,last:visit.start,total:0,lastCompleted:null,next:null,balance:visit.balance ?? 0,history:[]};
+    const client = totals.get(visit.customer) ?? {...emptyContact,username:visit.username ?? '',phone:visit.phone ?? '',city:visit.city ?? '',
+      name:visit.name,visits:0,last:visit.start,total:0,lastCompleted:null,next:null,balance:visit.balance ?? 0,history:[]};
     if (visit.start >= client.last) {
       client.last = visit.start;
       client.name = visit.name;
@@ -33,8 +35,10 @@ export function crmSummary(visits:Visit[],branch:string,now:number) {
     revenue, average:completed.length ? Math.round(revenue / completed.length) : 0,
     returning:new Set(completed.filter(visit => completedClients.has(visit.customer)).map(visit => visit.customer)).size,
     cancelled:rows.filter(row => row.status === 'cancelled').length,
+    noShow:rows.filter(row => row.status === 'no_show').length,
     clients:[...totals.values()].sort((a,b) => b.last - a.last).slice(0,100).map(client => ({
-      ...client, history:client.history.sort((a,b) => b.start - a.start).slice(0,8).map(({start,service,branch,status,price}) => ({start,service,branch,status,price})),
+      ...client, history:client.history.sort((a,b) => b.start - a.start).slice(0,8)
+        .map(({start,service,branch,status,price,service_name}) => ({start,service,branch,status,price,service_name})),
     })),
   };
 }
@@ -49,6 +53,7 @@ export function sampleHistory(now:number): Visit[] {
       customer:'sample-' + customer,name:names[customer],branch:master.branch,master:master.id,service:service.id,
       start:timestamp(dateKey(now - (index < 18 ? index + 1 : index + 17) * DAY),'13:00'),
       price:service.prices[master.tier],balance:120 + customer * 65,status:index % 7 === 0 ? 'cancelled' : 'completed',
+      username:'demo_neformat_' + (customer + 1),phone:'000 000 00 ' + String(customer + 1).padStart(2,'0'),city:'Москва',
     };
   });
 }

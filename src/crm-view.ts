@@ -1,4 +1,4 @@
-import {branches,rub,services,tiers} from './catalog.js';
+import {branches,rub,services,tiers,type Service} from './catalog.js';
 import {defaultShift,shiftOn,type Shift,type Team} from './schedule.js';
 import type {crmSummary} from './crm-summary.js';
 import type {Booking} from './store.js';
@@ -58,7 +58,7 @@ export function crmSchedule(team:Team, active:string, date:string) {
     </section>`;
 }
 
-export function crmMasters(team:Team, active:string) {
+export function crmMasters(team:Team, active:string,onlyBranch?:string) {
   const selected = team.masters.find(item => item.id === active) ?? team.masters[0];
   return `<div class="crm-section-grid">
     <section class="panel"><h2>Команда</h2>
@@ -69,7 +69,7 @@ export function crmMasters(team:Team, active:string) {
     <section class="panel"><h2>Добавить мастера</h2>
       <form id="create-master" class="crm-form">
         <label>Имя мастера<input name="name" required minlength="2" maxlength="80"></label>
-        <label>Филиал<select name="branch">${headings(branches,selected.branch)}</select></label>
+        <label>Филиал<select name="branch">${headings(branches.filter(item => !onlyBranch || item.id === onlyBranch),selected?.branch)}</select></label>
         <label>Категория<select name="tier">${headings(tiers.map((name,index) => ({id:String(index),name})))}</select></label>
         <button class="secondary">Добавить мастера</button>
       </form>
@@ -77,14 +77,15 @@ export function crmMasters(team:Team, active:string) {
   </div>`;
 }
 
-export function crmBookingForm(team:Team, active:string, date:string, moving:Booking | undefined, today:string, last:string) {
+export function crmBookingForm(team:Team,active:string,date:string,moving:Booking | undefined,today:string,last:string,catalog:Service[]) {
   return `<details class="panel crm-manual" ${moving ? 'open' : ''}><summary>${moving ? 'Перенос записи' : 'Записать клиента вручную'}</summary>
       <form id="manual-booking" class="crm-form">
-        ${moving ? `<p>${escapeHtml(moving.name)} · ${services.find(item => item.id === moving.service)?.name ?? 'Визит'}</p>
+        ${moving ? `<p>${escapeHtml(moving.name)} · ${escapeHtml(moving.service_name ?? catalog.find(item => item.id === moving.service)?.name ?? 'Визит')}</p>
           <label>Новая дата<input type="date" name="move-date" value="${date}" min="${today}" max="${last}" required></label>` :
           `<label>Имя клиента<input name="name" required minlength="2" maxlength="80"></label>
+          <div class="shift-fields"><label>Телефон<input name="phone" type="tel" maxlength="30"></label><label>Город<input name="city" maxlength="80"></label></div>
           <label>Мастер<select name="master">${headings(team.masters,active)}</select></label>
-          <label>Услуга<select name="service">${headings(services.map(item => ({...item,name:item.name + ' · ' + item.minutes + ' мин'})))}</select></label>`}
+          <label>Услуга<select name="service">${headings(catalog.filter(item => item.active !== false).map(item => ({...item,name:item.name + ' · ' + item.minutes + ' мин'})))}</select></label>`}
         <label>${moving ? 'Новое время' : 'Свободное время на ' + date.split('-').reverse().join('.')}<select name="start" required><option value="">Проверяем расписание…</option></select></label>
         <button class="primary" disabled>${moving ? 'Перенести запись' : 'Создать запись'}</button>
         ${moving ? '<button type="button" class="secondary" data-action="stop-move">Отказаться от переноса</button>' : ''}
@@ -93,7 +94,7 @@ export function crmBookingForm(team:Team, active:string, date:string, moving:Boo
 }
 
 export function crmInsights(summary: ReturnType<typeof crmSummary>, demo:boolean) {
-  const stats = [['Записи',summary.count],['Завершено',summary.completed],['Отменено',summary.cancelled],
+  const stats = [['Записи',summary.count],['Завершено',summary.completed],['Отменено',summary.cancelled],['Неявки',summary.noShow],
     ['Сумма завершённых визитов',rub(summary.revenue)],['Средний чек',rub(summary.average)],['Вернулись из прошлых периодов',summary.returning]];
   return `<section class="crm-insights"><div class="section-head"><h2>Последние 30 дней</h2></div>
     <div class="crm-metrics">${stats.map(([title,value]) => `<div class="panel"><span>${title}</span><strong>${value}</strong></div>`).join('')}</div>
@@ -103,17 +104,18 @@ export function crmInsights(summary: ReturnType<typeof crmSummary>, demo:boolean
 export function crmClients(summary: ReturnType<typeof crmSummary>, demo:boolean) {
   const when = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
   const label = (date:number|null) => date === null ? '—' : when.format(date);
-  const statuses = {confirmed:'Подтверждена',completed:'Завершена',cancelled:'Отменена'};
+  const statuses = {confirmed:'Запланирована',completed:'Завершена',cancelled:'Отменена',no_show:'Не пришёл'};
   return `<section class="panel client-directory">
-      ${summary.clients.length ? '<p class="muted">До 100 клиентов с записями за год или предстоящим визитом.</p><label>Поиск по имени<input type="search" id="crm-client-search"></label><div class="client-cards">' +
-        summary.clients.map(client => `<details class="client-card" data-client="${escapeHtml(client.name.toLocaleLowerCase('ru'))}">
-          <summary>${escapeHtml(client.name)} · ${client.balance} бонусов</summary>
+      ${summary.clients.length ? '<p class="muted">До 100 клиентов с записями за год или предстоящим визитом.</p><label>Поиск по имени, Telegram или телефону<input type="search" id="crm-client-search"></label><div class="crm-table-wrap"><table class="crm-table"><thead><tr><th>Имя и фамилия</th><th>Бонусы</th><th>Ник в Telegram</th><th>Телефон</th><th>Город</th></tr></thead><tbody>' +
+        summary.clients.map(client => `<tr class="client-card" data-client="${escapeHtml([client.name,client.username,client.phone,client.city].join(' ').toLocaleLowerCase('ru'))}"><td><details>
+          <summary>${escapeHtml(client.name)}</summary>
           <p>Завершено визитов за год: ${client.visits} · ${rub(client.total)}</p>
           <p>Последний визит: ${label(client.lastCompleted)} · Следующая запись: ${label(client.next)}</p>
           <ul class="client-history">${client.history.map(visit => `<li>${when.format(visit.start)} ·
-            ${services.find(service => service.id === visit.service)?.name ?? 'Визит'} ·
+            ${escapeHtml(visit.service_name ?? services.find(service => service.id === visit.service)?.name ?? 'Визит')} ·
             ${branches.find(branch => branch.id === visit.branch)?.name ?? ''} · ${statuses[visit.status]} · ${rub(visit.price)}</li>`).join('')}</ul>
-        </details>`).join('') + '</div><p id="crm-search-empty" hidden>Клиенты не найдены.</p>' : '<p>Записей пока нет.</p>'}
+        </details></td><td>${client.balance}</td><td>${client.username ? '@' + escapeHtml(client.username) : '—'}</td>
+          <td>${escapeHtml(client.phone || '—')}</td><td>${escapeHtml(client.city || '—')}</td></tr>`).join('') + '</tbody></table></div><p id="crm-search-empty" hidden>Клиенты не найдены.</p>' : '<p>Записей пока нет.</p>'}
       ${demo ? '<small class="muted">В демонстрационной аналитике есть вымышленные прошлые визиты.</small>' : ''}
     </section>`;
 }

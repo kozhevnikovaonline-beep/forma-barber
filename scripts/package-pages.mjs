@@ -2,7 +2,7 @@ import { mkdir, copyFile, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
 await mkdir('pages-dist', {recursive:true});
-const modules = ['client.js','catalog.js','browser-demo.js','schedule.js','crm-view.js','crm-summary.js'];
+const modules = ['client.js','catalog.js','browser-demo.js','schedule.js','crm-view.js','crm-summary.js','operations.js','crm-operations.js'];
 const sources = await Promise.all(modules.map(file => readFile('dist/' + file,'utf8')));
 const style = await readFile('public/style.css','utf8');
 const hash = createHash('sha256').update(style);

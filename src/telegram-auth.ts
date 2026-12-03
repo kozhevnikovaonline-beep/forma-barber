@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-export type Identity = { id: string; name: string };
+export type Identity = { id: string; name: string; username?:string };
 
 export function equal(left: string, right: string) {
   const a = Buffer.from(left);
@@ -22,6 +22,8 @@ export function verifyInitData(raw: string, token: string, now = Date.now()): Id
   try {
     const user = JSON.parse(params.get('user') ?? 'null');
     if (!Number.isSafeInteger(user?.id) || user.id <= 0 || typeof user.first_name !== 'string') return null;
-    return { id: String(user.id), name: [user.first_name, user.last_name].filter(part => typeof part === 'string').join(' ').trim().slice(0, 100) || 'Гость' };
+    const username = typeof user.username === 'string' && /^[a-zA-Z0-9_]{1,32}$/.test(user.username) ? user.username : undefined;
+    return { id: String(user.id), name: [user.first_name, user.last_name].filter(part => typeof part === 'string').join(' ').trim().slice(0, 100) || 'Гость',
+      ...(username ? {username} : {}) };
   } catch { return null; }
 }
