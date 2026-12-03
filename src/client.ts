@@ -569,6 +569,10 @@ async function changeStatus(id: string, action: 'completed' | 'cancelled' | 'no_
       const previous = data.bookings.find(item => item.id === id);
       if (previous?.status === 'confirmed') data.profile.balance += updated.used;
       data.bookings = data.bookings.map(item => item.id === id ? updated : item);
+      if (confirmed?.id === id) {
+        confirmed = undefined;
+        screen = 'profile';
+      }
     }
     notice = action === 'completed' ? 'Визит завершён, бонусы начислены' : action === 'no_show' ? 'Неявка отмечена' : 'Запись отменена';
   } catch (error) { notice = message(error); }
