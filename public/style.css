@@ -67,11 +67,11 @@ p {line-height:1.55}
 .club-copy small,.club-value small,.winter-card small,.service-card small,.choice small {display:block;color:var(--muted);margin-top:4px}
 .club-value {margin-left:auto;text-align:right;color:var(--gold);font-weight:800;font-size:1.55rem;line-height:1}
 .club-value small {font-weight:600;font-size:.78rem}
-.winter-card {border-color:#ab5a54;background:linear-gradient(90deg,#572625 25%,#442020da 68%,#2c1716ab),url('./winter.jpg') right 43% / cover}
+.winter-card {border-color:#f3d28b;color:var(--ink);background:linear-gradient(110deg,#f5d991,var(--gold) 60%,#cf9f4f)}
 .demo-footer {margin-top:20px;font-size:.9rem;text-align:right}
-.winter-card strong {margin-top:6px;color:#fff4de;font-size:clamp(1.04rem,3vw,1.26rem)}
-.winter-card small {color:#f5dfce}
-.discount-badge {display:inline-block;padding:2px 8px;border-radius:7px;background:var(--gold);color:var(--ink);font-weight:800;white-space:nowrap}
+.winter-card strong {margin-top:6px;font-size:clamp(1.04rem,3vw,1.26rem)}
+.winter-card > svg,.winter-card .eyebrow,.winter-card small {color:#3e2a13}
+.discount-badge {display:inline-block;padding:2px 8px;border-radius:7px;background:var(--ink);color:#f5d991;font-weight:800;white-space:nowrap}
 .popular {margin-top:24px}
 .section-head {display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
 .service-grid,.catalog-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
