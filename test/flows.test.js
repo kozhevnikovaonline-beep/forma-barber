@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { openStore } from '../dist/store.js';
 import { dateKey, DAY, timestamp, priceLines, quote, rub, services, masters } from '../dist/catalog.js';
 import { verifyInitData } from '../dist/telegram-auth.js';
@@ -27,7 +27,7 @@ test('booking is idempotent and blocks overlapping intervals for the same master
   assert.equal(store.book(user, input, now).id, visit.id);
   assert.equal(store.slots('anton', 'beard', date, now).find(slot => slot.start === input.start + 1_800_000).status, 'busy');
   assert.throws(() => store.book(other, { ...input, start: input.start + 1_800_000 }, now), { status:409 });
-  assert.equal(store.book(other, { ...input, master:'ilya' }, now).price, 2400);
+  assert.equal(store.book(other, { ...input, master:'ilya' }, now).price, 2040);
   assert.throws(() => store.change(visit.id, 'cancelled', other.id, now), { status:404 });
   assert.throws(() => store.change(visit.id, 'completed', undefined, now), { status:409 });
   assert.equal(store.change(visit.id, 'cancelled', user.id, now).status, 'cancelled');
@@ -38,15 +38,15 @@ test('booking spends points once, cancellation refunds them, completion credits 
   const store = database(t);
   store.db.prepare('UPDATE customers SET balance=1000 WHERE id=?').run(user.id);
   const visit = store.book(user, input, now);
-  assert.equal(visit.used, 960);
-  assert.equal(store.profile(user.id).balance, 40);
+  assert.equal(visit.used, 816);
+  assert.equal(store.profile(user.id).balance, 184);
   store.change(visit.id, 'cancelled', user.id, now);
   store.change(visit.id, 'cancelled', user.id, now);
   assert.equal(store.profile(user.id).balance, 1000);
   const next = store.book(user, {...input, requestId:'a543c352-a762-4f96-b82b-77524af9afbd', spend:false}, now);
   store.change(next.id, 'completed', undefined, next.end);
   store.change(next.id, 'completed', undefined, next.end);
-  assert.deepEqual({...store.profile(user.id)}, {name:user.name, balance:1160, visits:1});
+  assert.deepEqual({...store.profile(user.id)}, {name:user.name, balance:1136, visits:1});
   const jobs = store.db.prepare('SELECT kind,due FROM jobs WHERE booking=? ORDER BY due').all(next.id);
   assert.deepEqual(jobs.map(job => [job.kind, job.due]), [
     ['confirmation', now], ['day', next.start - DAY], ['hour',next.start - 7_200_000], ['return',next.end + 21 * DAY],
@@ -75,8 +75,11 @@ test('holiday offers and loyalty tiers are priced server-side', () => {
 test('a booking preserves the list price, holiday discount and bonus deduction', t => {
   const store = database(t);
   store.db.prepare('UPDATE customers SET balance=480 WHERE id=?').run(user.id);
+  const first = store.book(user,{...input,spend:false},now);
+  assert.equal(first.first_discount,1);
+  assert.equal(first.discount,480);
   const holiday = '2026-12-15';
-  store.book(user, {...input, service:'combo', date:holiday, start:timestamp(holiday, '11:00')}, now);
+  store.book(user, {...input, service:'combo', date:holiday, start:timestamp(holiday, '11:00'),requestId:randomUUID()}, now);
   const [visit] = store.upcoming(user.id);
   assert.equal(visit.price, 3660);
   assert.deepEqual(priceLines(visit), [

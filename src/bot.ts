@@ -1,4 +1,4 @@
-import { branches, masters, priceLines, rub, services } from './catalog.js';
+import { branches, priceLines, rub, services } from './catalog.js';
 import type { Booking, openStore } from './store.js';
 
 type Store = ReturnType<typeof openStore>;
@@ -26,7 +26,9 @@ export function createBot(store: Store, config: BotConfig) {
     store.customer({id, name: [message.from.first_name, message.from.last_name].filter(Boolean).join(' ').slice(0, 100)}, chat);
     const crm = command === '/crm' && config.admins.has(id);
     const status = await send(chat, crm ? 'Календарь и записи барбершопа «НЕФОРМАТ».' :
-      'Добро пожаловать в барбершоп «НЕФОРМАТ». Выберите мастера и время в приложении. Здесь появятся подтверждение и напоминания о визите.',
+      'Добро пожаловать в барбершоп «НЕФОРМАТ». Здесь можно выбрать мастера, записаться на стрижку или оформление бороды и посмотреть бонусы.' +
+      (store.firstVisit(id) ? '\n\nНа первый визит дарим скидку 15%. Она применится автоматически при записи. Оплата в барбершопе.' : '') +
+      '\n\nПодтверждение и напоминания о визите придут сюда.',
       crm ? button('Открыть CRM', '/crm') : button('Записаться', '/?screen=booking'));
     if (status >= 400 && status !== 403) throw new Error('Telegram API: ' + status);
   }
@@ -42,18 +44,23 @@ export function createBot(store: Store, config: BotConfig) {
         JOIN bookings b ON b.id=j.booking JOIN customers c ON c.id=b.customer
         WHERE j.sent IS NULL AND j.next<=? AND j.expires>? AND c.chat IS NOT NULL
         AND ((j.kind='return' AND b.status='completed' AND NOT EXISTS (
-          SELECT 1 FROM bookings n WHERE n.customer=b.customer AND n.start>b.start AND n.service!='beard'
-          AND n.status IN ('confirmed','completed')
+          SELECT 1 FROM bookings n WHERE n.customer=b.customer AND n.start>b.start AND n.status IN ('confirmed','completed')
         )) OR (j.kind!='return' AND b.status='confirmed'))
         ORDER BY j.due LIMIT 30
       `).all(now, now) as (Booking & {job_id: string; kind: string; attempts: number; chat: string})[];
       for (const row of pending) {
+        if (!store.db.prepare(`SELECT 1 FROM jobs j JOIN bookings b ON b.id=j.booking
+          WHERE j.id=? AND j.sent IS NULL AND b.status=? AND b.start=?`)
+          .get(row.job_id,row.kind === 'return' ? 'completed' : 'confirmed',row.start)) continue;
         const service = services.find(item => item.id === row.service)?.name ?? '';
-        const master = masters.find(item => item.id === row.master)?.name ?? '';
+        const master = store.team().masters.find(item => item.id === row.master)?.name ?? '';
         const address = branches.find(item => item.id === row.branch)?.address ?? '';
-        const labels: Record<string,string> = { confirmation: 'Запись подтверждена', day: 'Завтра ваш визит в барбершоп «НЕФОРМАТ»', hour: 'До визита осталось два часа' };
+        const labels: Record<string,string> = { confirmation: 'Запись подтверждена', moved:'Запись перенесена',
+          day: 'Завтра ваш визит в барбершоп «НЕФОРМАТ»', hour: 'До визита осталось два часа' };
         const returning = row.kind === 'return';
-        const body = returning ? 'После стрижки прошло три недели. Хотите освежить форму?' :
+        const body = returning ? 'С последнего визита в «НЕФОРМАТ» прошло три недели. ' +
+          (row.service === 'beard' ? 'Пора освежить контур бороды? Выберите удобное время.' :
+            'Хотите освежить стрижку или привести бороду в порядок? Выберите удобное время.') :
           [labels[row.kind], visitTime.format(row.start) + ' (МСК)', service + ' · ' + master, address,
             ...priceLines(row).map(line => line.label + ' ' + line.amount), 'В барбершопе к оплате ' + rub(row.price)].join('\n');
         const path = returning ? '/?screen=booking&repeat=' + encodeURIComponent(row.id) : '/?screen=profile';

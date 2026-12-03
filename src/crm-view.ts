@@ -1,0 +1,93 @@
+import {branches,rub,services,tiers} from './catalog.js';
+import {defaultShift,shiftOn,type Shift,type Team} from './schedule.js';
+import type {crmSummary} from './crm-summary.js';
+import type {Booking} from './store.js';
+
+export const escapeHtml = (value:string) => value.replace(/[&<>"']/g, char => ({
+  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;',
+}[char] ?? char));
+
+const days = ['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
+const fields = ([['open','Начало'],['close','Конец'],['breakStart','Перерыв с'],['breakEnd','Перерыв до']] as const);
+const headings = (options:readonly {id:string;name:string}[],selected = '') => options.map(item =>
+  '<option value="' + escapeHtml(item.id) + '"' + (item.id === selected ? ' selected' : '') + '>' + escapeHtml(item.name) + '</option>').join('');
+
+function shiftFields(key:string,shift:Shift | null) {
+  const value = shift ?? defaultShift;
+  return fields.map(([field, title]) => `<label>${title}<input type="time" step="${field === 'open' || field === 'close' ? 900 : 60}"
+    name="${key}-${field}" value="${value[field]}"></label>`).join('');
+}
+
+export function shiftValues(form:FormData,key:string):Shift {
+  const value = (field:string) => String(form.get(key + '-' + field) ?? '');
+  return {open:value('open'),close:value('close'),breakStart:value('breakStart'),breakEnd:value('breakEnd')};
+}
+
+export function crmControls(team:Team, active:string, date:string, moving:Booking | undefined, today:string, last:string) {
+  const selected = team.masters.find(item => item.id === active) ?? team.masters[0];
+  const selectedId = selected.id;
+  const week = team.weekly[selectedId] ?? Array<Shift>(7).fill(defaultShift);
+  const shift = shiftOn(team,selectedId,date);
+  const override = Object.hasOwn(team.dates[selectedId] ?? {},date);
+  const cycle = team.cycles?.[selectedId];
+  return `<section class="crm-tools">
+    <details class="panel" open><summary>График мастеров</summary>
+      <label>Мастер<select id="schedule-master">${headings(team.masters,selectedId)}</select></label>
+      <form id="date-shift" class="crm-form">
+        <h3>Смена на ${date.split('-').reverse().join('.')}</h3>
+        <label>Режим<select name="mode"><option value="week"${!override ? ' selected' : ''}>По основному графику</option>
+          <option value="shift"${override && shift ? ' selected' : ''}>Своя смена</option>
+          <option value="off"${override && !shift ? ' selected' : ''}>Выходной</option></select></label>
+        <div class="shift-fields">${shiftFields('date',shift)}</div>
+        <button class="secondary">Сохранить дату</button>
+      </form>
+      <details class="weekly"><summary>Повторяющийся график по дням недели</summary>
+        <form id="weekly-shift" class="crm-form">
+          ${week.map((shift,index) => `<fieldset class="shift-row"><legend>${days[index]}</legend>
+            <label class="crm-check"><input type="checkbox" name="enabled-${index}"${shift ? ' checked' : ''}> Рабочий день</label>
+            <div class="shift-fields">${shiftFields(String(index),shift)}</div></fieldset>`).join('')}
+          <button class="secondary">Сохранить неделю</button>
+        </form>
+      </details>
+      <details class="weekly"><summary>График 2/2${cycle ? ' · активен' : ''}</summary>
+        <form id="cycle-shift" class="crm-form">
+          <label>Первый рабочий день цикла<input type="date" name="anchor" value="${cycle?.anchor ?? date}" required></label>
+          <div class="shift-fields">${shiftFields('cycle',cycle?.shift ?? defaultShift)}</div>
+          <button class="secondary">Сохранить график 2/2</button>
+        </form>
+      </details>
+    </details>
+    <details class="panel"><summary>Добавить мастера</summary>
+      <form id="create-master" class="crm-form">
+        <label>Имя мастера<input name="name" required minlength="2" maxlength="80"></label>
+        <label>Филиал<select name="branch">${headings(branches,selected.branch)}</select></label>
+        <label>Категория<select name="tier">${headings(tiers.map((name,index) => ({id:String(index),name})))}</select></label>
+        <button class="secondary">Добавить мастера</button>
+      </form>
+    </details>
+    <details class="panel" ${moving ? 'open' : ''}><summary>${moving ? 'Перенос записи' : 'Записать клиента вручную'}</summary>
+      <form id="manual-booking" class="crm-form">
+        ${moving ? `<p>${escapeHtml(moving.name)} · ${services.find(item => item.id === moving.service)?.name ?? 'Визит'}</p>
+          <label>Новая дата<input type="date" name="move-date" value="${date}" min="${today}" max="${last}" required></label>` :
+          `<label>Имя клиента<input name="name" required minlength="2" maxlength="80"></label>
+          <label>Мастер<select name="master">${headings(team.masters,selectedId)}</select></label>
+          <label>Услуга<select name="service">${headings(services.map(item => ({...item,name:item.name + ' · ' + item.minutes + ' мин'})))}</select></label>`}
+        <label>${moving ? 'Новое время' : 'Свободное время на ' + date.split('-').reverse().join('.')}<select name="start" required><option value="">Проверяем расписание…</option></select></label>
+        <button class="primary" disabled>${moving ? 'Перенести запись' : 'Создать запись'}</button>
+        ${moving ? '<button type="button" class="secondary" data-action="stop-move">Отказаться от переноса</button>' : ''}
+      </form>
+    </details>
+  </section>`;
+}
+
+export function crmInsights(summary: ReturnType<typeof crmSummary>, demo:boolean) {
+  const stats = [['Записи',summary.count],['Завершено',summary.completed],['Отменено',summary.cancelled],['Сумма завершённых визитов',rub(summary.revenue)]];
+  return `<section class="crm-insights"><div class="section-head"><h2>Последние 30 дней</h2></div>
+    <div class="crm-metrics">${stats.map(([title,value]) => `<div class="panel"><span>${title}</span><strong>${value}</strong></div>`).join('')}</div>
+    <details class="panel client-directory" open><summary>Клиенты за период</summary>
+      ${summary.clients.length ? '<div class="clients-table"><table><thead><tr><th>Клиент</th><th>Последняя запись</th><th>Визиты</th><th>Сумма</th></tr></thead><tbody>' +
+        summary.clients.map(client => `<tr><td>${escapeHtml(client.name)}</td><td>${new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',timeZone:'Europe/Moscow'}).format(client.last)}</td><td>${client.visits}</td><td>${rub(client.total)}</td></tr>`).join('') +
+        '</tbody></table></div>' : '<p>За этот период записей нет.</p>'}
+      ${demo ? '<small class="muted">В демонстрационной аналитике есть вымышленные прошлые визиты.</small>' : ''}
+    </details></section>`;
+}

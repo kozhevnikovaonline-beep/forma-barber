@@ -1,5 +1,8 @@
-import { branches, dateKey, DAY, masters, priceLines, quote, rub, services, tiers, timestamp } from './catalog.js';
+import { branches, dateKey, DAY, priceLines, quote, rub, services, tiers, timestamp } from './catalog.js';
 import type { Booking } from './store.js';
+import type { Master, Team } from './schedule.js';
+import type { crmSummary } from './crm-summary.js';
+import { crmControls, crmInsights, escapeHtml, shiftValues } from './crm-view.js';
 
 type NativeButton = {
   setText(text: string): void; show(): void; hide(): void; enable(): void; disable(): void;
@@ -18,8 +21,8 @@ type Telegram = {
   onEvent?(event: string, callback: () => void): void;
 };
 type Screen = 'home' | 'services' | 'booking' | 'profile';
-type Slot = {start: number; status: 'past' | 'busy' | 'free'};
-type Bootstrap = { demo: boolean; today: string; last: string; profile: {name: string; balance: number; visits: number}; bookings: Booking[] };
+type Slot = {start: number; end:number; status: 'past' | 'busy' | 'free'};
+type Bootstrap = { demo: boolean; today: string; last: string; masters:Master[]; profile: {name: string; balance: number; visits: number}; bookings: Booking[] };
 
 const tg = (window as Window & {Telegram?: {WebApp?: Telegram}}).Telegram?.WebApp;
 const insideTelegram = Boolean(tg?.initData);
@@ -34,11 +37,12 @@ let data: Bootstrap;
 let date = '';
 let month = '';
 let branch = branches[0].id;
-let master = masters[0].id;
+let master = '';
 let service = services[0].id;
 let step = 1;
 let selected = 0;
 let slots: Slot[] = [];
+let fullDays = new Set<string>();
 let slotVersion = 0;
 let slotsLoading = false;
 let slotError = '';
@@ -55,6 +59,10 @@ let crmKey = sessionStorage.getItem('forma-crm-key') ?? '';
 let crmLoading = false;
 let crmError = '';
 let crmVersion = 0;
+let team:Team | undefined;
+let activeMaster = '';
+let insights:ReturnType<typeof crmSummary> | undefined;
+let moving:Booking | undefined;
 
 const icons: Record<string, string> = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -74,7 +82,7 @@ const formatter = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeForm
 const clock = formatter({hour:'2-digit',minute:'2-digit'});
 const fullDate = formatter({day:'numeric',month:'long',weekday:'short'});
 const monthDate = formatter({month:'long',year:'numeric'});
-const pickedMaster = () => masters.find(item => item.id === master)!;
+const pickedMaster = () => data.masters.find(item => item.id === master)!;
 const pickedService = () => services.find(item => item.id === service)!;
 const branchName = (id: string) => branches.find(item => item.id === id)?.name ?? '';
 const stateLabel = {confirmed:'Подтверждена', completed:'Завершена', cancelled:'Отменена'};
@@ -131,6 +139,13 @@ function holidayOffer() {
     <small>Праздничное предложение · 12% бонусами за визит</small></span>${icon('right')}</button>`;
 }
 
+function firstOffer() {
+  return data.bookings.some(item => item.status !== 'cancelled') ? '' :
+    '<button class="winter-card" data-action="start"><span><span class="eyebrow">ПЕРВЫЙ ВИЗИТ</span>' +
+    '<strong><span class="discount-badge">−15%</span> на первое посещение</strong>' +
+    '<small>Применяется автоматически при записи</small></span>' + icon('right') + '</button>';
+}
+
 function home() {
   return `<section class="hero">
     <div class="hero-inner"><span class="eyebrow hero-label"><i></i> МОСКВА · БАРБЕРШОП</span>
@@ -142,6 +157,7 @@ function home() {
   </section>
   <div class="feature-row">
     ${holidayOffer()}
+    ${firstOffer()}
     <button class="club-card" data-screen="profile"><span class="tile-icon">${icon('spark')}</span><span class="club-copy"><strong>Бонусы за визиты</strong><small>Ваш баланс</small></span><span class="club-value">${data.profile.balance}<small>бонусов</small></span>${icon('right')}</button>
   </div>
   <section class="popular"><div class="section-head"><h2>Популярные услуги</h2><button class="text-button" data-screen="services">Весь каталог ${icon('right')}</button></div>
@@ -167,12 +183,13 @@ function priceBreakdown(price: Parameters<typeof priceLines>[0], totalLabel: str
 
 function visit(item: Booking, admin = false) {
   const svc = services.find(entry => entry.id === item.service);
-  const employee = masters.find(entry => entry.id === item.master);
+  const employee = data.masters.find(entry => entry.id === item.master);
   const actions = item.status === 'confirmed' ? (admin && item.end <= Date.now() ?
     '<button class="secondary" data-complete="' + item.id + '">Завершить</button>' : '') +
+    (admin && item.start > Date.now() ? '<button class="secondary" data-move="' + item.id + '">Перенести</button>' : '') +
     (admin || item.start > Date.now() ? '<button class="text-button" data-cancel="' + item.id + '">Отменить</button>' : '') : '';
   return `<article class="visit"><div><span class="eyebrow">${fullDate.format(item.start)} · ${clock.format(item.start)} МСК</span>
-    <h3>${svc?.name ?? 'Визит'}</h3><p>${employee?.name ?? ''} · ${branchName(item.branch)}${admin ? ' · ' + safe(item.name) : ''}</p>
+    <h3>${svc?.name ?? 'Визит'}</h3><p>${safe(employee?.name ?? '')} · ${branchName(item.branch)}${admin ? ' · ' + safe(item.name) : ''} · до ${clock.format(item.end)}</p>
     <small>${stateLabel[item.status]}${item.status === 'completed' ? ' · начислено ' + item.earned + ' бонусов' : ''}</small>
     ${priceBreakdown(item, item.status === 'confirmed' ? 'К оплате в барбершопе' : 'Итог по записи')}</div>
     <div class="visit-actions">${actions}${!admin ? '<button class="secondary" data-repeat="' + item.id + '">Повторить</button>' : ''}</div></article>`;
@@ -181,7 +198,7 @@ function visit(item: Booking, admin = false) {
 function profile() {
   const level = data.profile.visits >= 5 ? 'Постоянный · 10%' : data.profile.visits >= 2 ? 'Свой · 7%' : 'Участник · 5%';
   return `<section class="page-head"><span class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</span><h1>${safe(data.profile.name)}</h1></section>
-    <div class="profile-benefits">${holidayOffer()}
+    <div class="profile-benefits">${holidayOffer()}${firstOffer()}
       <section class="panel membership"><span class="eyebrow">Бонусы за визиты</span><h2>${data.profile.balance} бонусов</h2><p>${level} · ${data.profile.visits} завершённых визитов</p>
       <small>1 бонус = 1 ₽. Оплачивайте бонусами до 30% визита в любом филиале. Кешбэк начисляется после визита на оплаченную сумму.</small></section></div>
     <section class="popular"><div class="section-head"><h2>Мои записи</h2><button class="text-button" data-action="start">Новая запись</button></div>
@@ -199,40 +216,45 @@ function calendar(admin = false) {
   for (let index = 0; index < weekday; index++) days.push('<span></span>');
   for (let value = first; dateKey(value).slice(0, 7) === visibleMonth; value += DAY) {
     const day = dateKey(value);
-    days.push('<button data-date="' + day + '" aria-label="' + fullDate.format(value) + '" ' +
-      (day === chosen ? 'aria-pressed="true" ' : 'aria-pressed="false" ') + (!admin && (day < data.today || day > data.last) ? 'disabled' : '') + '>' + Number(day.slice(-2)) + '</button>');
+    const unavailable = !admin && fullDays.has(day);
+    days.push('<button data-date="' + day + '" class="' + (unavailable ? 'no-windows' : '') + '" aria-label="' + fullDate.format(value) +
+      (unavailable ? ', нет свободных окон' : '') + '" ' + (day === chosen ? 'aria-pressed="true" ' : 'aria-pressed="false" ') +
+      (!admin && (day < data.today || day > data.last || unavailable) ? 'disabled' : '') + '>' + Number(day.slice(-2)) + '</button>');
   }
   return `<section class="panel calendar"><div class="calendar-head"><h2>${monthDate.format(first)}</h2><div>
     <button class="square" aria-label="Предыдущий месяц" data-month="${previous}" ${!admin && month <= data.today.slice(0, 7) ? 'disabled' : ''}>${icon('left')}</button>
     <button class="square" aria-label="Следующий месяц" data-month="${next}" ${!admin && month >= data.last.slice(0, 7) ? 'disabled' : ''}>${icon('right')}</button></div></div>
-    <div class="days">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(item => '<small>' + item + '</small>').join('')}${days.join('')}</div></section>`;
+    <div class="days">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(item => '<small>' + item + '</small>').join('')}${days.join('')}</div>
+    ${!admin ? '<small class="muted">Заштрихованные дни без свободных окон для этой услуги.</small>' : ''}</section>`;
 }
 
 function booking() {
   if (confirmed) return `<section class="panel success"><span class="tile-icon">${icon('check')}</span><h1>Вы записаны</h1>
     <p>${fullDate.format(confirmed.start)} · ${clock.format(confirmed.start)} МСК</p>${visit(confirmed)}
     <button class="primary" data-screen="profile">Мои записи</button></section>`;
-  const offer = quote(pickedService(), pickedMaster(), date, data.profile.visits, data.profile.balance);
+  const first = !data.bookings.some(item => item.status !== 'cancelled');
+  const offer = quote(pickedService(), pickedMaster(), date, data.profile.visits, data.profile.balance,first);
   const used = spend ? offer.maxBonus : 0;
   const due = offer.price - used;
   const picker = `<section class="panel picker"><h2>Филиал и мастер</h2>
     <label>Филиал<select id="branch">${branches.map(item => '<option value="' + item.id + '" ' + (branch === item.id ? 'selected' : '') + '>' + item.address + '</option>').join('')}</select></label>
     <label>Услуга<select id="service">${services.map(item => '<option value="' + item.id + '" ' + (service === item.id ? 'selected' : '') + '>' + item.name + '</option>').join('')}</select></label>
-    <fieldset><legend>Мастер</legend>${masters.filter(item => item.branch === branch).map(item =>
-      `<button class="choice" aria-pressed="${item.id === master}" data-master="${item.id}"><span><strong>${item.name}</strong><small>${tiers[item.tier]}</small></span><b>${rub(pickedService().prices[item.tier])}</b></button>`).join('')}</fieldset></section>`;
-  const timetable = `<section class="panel times"><h2>Время визита</h2><p>${fullDate.format(timestamp(date))} · Москва</p>
+    <fieldset><legend>Мастер</legend>${data.masters.filter(item => item.branch === branch).map(item =>
+      `<button class="choice" aria-pressed="${item.id === master}" data-master="${item.id}"><span><strong>${safe(item.name)}</strong><small>${tiers[item.tier]}</small></span><b>${rub(pickedService().prices[item.tier])}</b></button>`).join('')}</fieldset></section>`;
+  const timetable = `<section class="panel times"><h2>Время визита</h2><p>${fullDate.format(timestamp(date))} · Москва · ${pickedService().minutes} мин</p>
     ${slotsLoading ? '<div role="status" class="empty">Проверяем свободное время…</div>' :
       slotError ? '<div role="alert" class="error">' + safe(slotError) + ' <button class="text-button" data-action="retry-slots">Повторить</button></div>' :
       '<div class="slots">' + slots.map(slot => '<button data-slot="' + slot.start + '" ' + (slot.status !== 'free' ? 'disabled' : '') + ' aria-pressed="' + (slot.start === selected) + '">' +
-        clock.format(slot.start) + (slot.status === 'busy' ? '<small>занято</small>' : slot.status === 'past' ? '<small>прошло</small>' : '') + '</button>').join('') + '</div>' +
+        clock.format(slot.start) + (slot.status === 'busy' ? '<small>занято</small>' : slot.status === 'past' ? '<small>прошло</small>' :
+          '<small>до ' + clock.format(slot.end) + '</small>') + '</button>').join('') + '</div>' +
       (!slots.some(slot => slot.status === 'free') ? '<p class="muted">Свободного времени нет. Выберите другой день.</p>' : '')}</section>`;
   return `<section class="page-head"><span class="eyebrow">ОНЛАЙН-ЗАПИСЬ</span><h1>${step === 1 ? 'Ваш визит' : 'Дата и время'}</h1>
     <div class="step-row"><button data-action="edit" ${step === 1 ? 'aria-current="step"' : ''}>Филиал и мастер</button><span>·</span><button data-action="next" ${step === 2 ? 'aria-current="step"' : ''}>Дата и время</button></div></section>
     <div class="booking-grid">${step === 1 ? picker : '<div class="schedule">' + calendar() + timetable + '</div>'}
       <aside class="panel summary"><span class="eyebrow">ВАША ЗАПИСЬ</span><h2>${pickedService().name}</h2>
-      <p>${pickedMaster().name} · ${branchName(branch)}</p><p>${pickedService().minutes} мин${selected ? ' · ' + fullDate.format(selected) + ', ' + clock.format(selected) : ''}</p>
+      <p>${safe(pickedMaster().name)} · ${branchName(branch)}</p><p>${pickedService().minutes} мин${selected ? ' · ' + fullDate.format(selected) + ', ' + clock.format(selected) : ''}</p>
       ${step === 1 ? '<div class="total"><span>Полная стоимость</span><strong>' + rub(offer.listPrice) + '</strong></div>' :
-        priceBreakdown({list_price:offer.listPrice, discount:offer.discount, used, price:due}, 'К оплате в барбершопе')}
+        priceBreakdown({list_price:offer.listPrice, discount:offer.discount, first_discount:Number(first), used, price:due}, 'К оплате в барбершопе')}
       ${step === 2 && offer.maxBonus ? '<label class="bonus-switch"><input type="checkbox" id="spend" ' + (spend ? 'checked' : '') + '> Списать ' + offer.maxBonus + ' бонусов</label>' : ''}
       ${step === 2 ? '<small class="muted">+' + Math.floor(due * offer.rate) + ' бонусов после визита</small>' : ''}
       <button class="primary" data-action="${step === 1 ? 'next' : 'confirm'}" ${saving || (step === 2 && (!selected || slotsLoading)) ? 'disabled' : ''}>${step === 1 ? 'Выбрать дату и время' : saving ? 'Подтверждаем…' : 'Подтвердить запись'}</button>
@@ -248,7 +270,9 @@ function crmPage() {
     ${crmLoading ? '<div class="panel empty" role="status">Загружаем записи…</div>' :
       crmError ? '<div class="panel error" role="alert">' + safe(crmError) + (data.demo ? '<form id="crm-key"><label>Ключ демонстрационной CRM<input type="password" name="key" required></label><button class="secondary">Войти</button></form>' : '') + '</div>' :
       crmRows.length ? crmRows.map(item => visit(item, true)).join('') : '<div class="panel empty">На выбранную дату записей нет.</div>'}
-    ${data.demo ? '<p class="muted"><a href="' + homeUrl + '">Клиентская часть</a> · демо показывает записи этого браузера</p>' : ''}</section></div>`;
+    ${data.demo ? '<p class="muted"><a href="' + homeUrl + '">Клиентская часть</a> · демо показывает записи этого браузера</p>' : ''}</section></div>
+    ${!crmLoading && !crmError && team ? crmControls(team,activeMaster,crmDate,moving,data.today,data.last) : ''}
+    ${!crmLoading && !crmError && insights ? crmInsights(insights,data.demo) : ''}`;
 }
 
 function native() {
@@ -268,6 +292,7 @@ function render() {
     (notice ? '<div class="notice" role="status">' + safe(notice) + '<button data-action="dismiss" aria-label="Закрыть сообщение">×</button></div>' : '') +
     content + (staticDemo && !crm ? '<footer class="demo-footer"><a href="?screen=crm">Демо CRM</a></footer>' : '') + '</main>' + (crm ? '' : navigation());
   native();
+  if (crm) void loadManualSlots();
 }
 
 function go(target: Screen) {
@@ -290,15 +315,21 @@ function start(svc?: string, item?: Booking) {
   if (step === 2) void loadSlots();
 }
 
-async function loadSlots() {
+async function loadSlots(preserve = false) {
   const version = ++slotVersion;
-  resetSelection();
+  if (!preserve) resetSelection();
   slotsLoading = true;
   slotError = '';
   render();
   try {
-    const result = await api<Slot[]>('/api/slots?' + new URLSearchParams({date, master, service}));
-    if (version === slotVersion) slots = result;
+    const [result,unavailable] = await Promise.all([
+      api<Slot[]>('/api/slots?' + new URLSearchParams({date,master,service})),
+      api<string[]>('/api/calendar?' + new URLSearchParams({master,service})),
+    ]);
+    if (version === slotVersion) {
+      slots = result; fullDays = new Set(unavailable);
+      if (selected && !result.some(slot => slot.start === selected && slot.status === 'free')) resetSelection();
+    }
   } catch (error) { if (version === slotVersion) slotError = message(error); }
   finally { if (version === slotVersion) { slotsLoading = false; render(); } }
 }
@@ -309,10 +340,91 @@ async function loadCrm() {
   crmError = '';
   render();
   try {
-    const result = await api<Booking[]>('/api/crm/bookings?' + new URLSearchParams({date: crmDate, branch: crmBranch}));
-    if (version === crmVersion) crmRows = result;
+    const [rows,configuration,summary] = await Promise.all([
+      api<Booking[]>('/api/crm/bookings?' + new URLSearchParams({date:crmDate,branch:crmBranch})),
+      api<Team>('/api/crm/team'),
+      api<ReturnType<typeof crmSummary>>('/api/crm/summary?' + new URLSearchParams({branch:crmBranch})),
+    ]);
+    if (version === crmVersion) {
+      crmRows = rows; team = configuration; insights = summary; data.masters = configuration.masters;
+      activeMaster ||= configuration.masters[0].id;
+    }
   } catch (error) { if (version === crmVersion) crmError = message(error); }
   finally { if (version === crmVersion) { crmLoading = false; render(); } }
+}
+
+async function loadManualSlots() {
+  const form = root.querySelector<HTMLFormElement>('#manual-booking');
+  if (!form) return;
+  const start = form.elements.namedItem('start') as HTMLSelectElement;
+  const submit = form.querySelector<HTMLButtonElement>('button')!;
+  const params = new FormData(form);
+  const day = String(params.get('move-date') ?? crmDate);
+  const selection = new URLSearchParams(moving ? {date:day,id:moving.id} :
+    {date:day,master:String(params.get('master')),service:String(params.get('service'))});
+  form.dataset.availability = selection.toString();
+  submit.disabled = true;
+  start.innerHTML = '<option value="">Проверяем расписание…</option>';
+  if (day < data.today || day > data.last) {
+    start.innerHTML = '<option value="">Выберите дату в пределах ближайших 30 дней</option>';
+    return;
+  }
+  try {
+    const rows = await api<Slot[]>((moving ? '/api/crm/move-slots?' : '/api/slots?') + selection);
+    if (!form.isConnected || form.dataset.availability !== selection.toString()) return;
+    const free = rows.filter(row => row.status === 'free');
+    start.innerHTML = free.map(row => '<option value="' + row.start + '">' + clock.format(row.start) + '–' + clock.format(row.end) + '</option>').join('') ||
+      '<option value="">Свободных окон нет</option>';
+    submit.disabled = !free.length;
+  } catch (error) {
+    if (form.isConnected) start.innerHTML = '<option value="">' + escapeHtml(message(error)) + '</option>';
+  }
+}
+
+async function saveCrmForm(form:HTMLFormElement) {
+  if (saving) return;
+  const values = new FormData(form);
+  const text = (name:string) => String(values.get(name) ?? '');
+  const submit = form.querySelector<HTMLButtonElement>('button')!;
+  saving = true;
+  submit.disabled = true;
+  try {
+    if (form.id === 'create-master') {
+      const added = await api<Master>('/api/crm/masters',{name:text('name'),branch:text('branch'),tier:Number(text('tier'))});
+      activeMaster = added.id;
+      notice = 'Мастер добавлен. Назначьте ему смену или недельный график';
+    }
+    if (form.id === 'date-shift') {
+      await api('/api/crm/shift',{master:activeMaster,kind:'date',date:crmDate,useWeekly:text('mode') === 'week',
+        shift:text('mode') === 'off' ? null : shiftValues(values,'date')});
+      notice = 'Смена сохранена. Свободное время пересчитано';
+    }
+    if (form.id === 'weekly-shift') {
+      await api('/api/crm/shift',{master:activeMaster,kind:'week',week:Array.from({length:7},(_, index) =>
+        values.has('enabled-' + index) ? shiftValues(values,String(index)) : null)});
+      notice = 'Недельный график сохранён';
+    }
+    if (form.id === 'cycle-shift') {
+      await api('/api/crm/shift',{master:activeMaster,kind:'cycle',anchor:text('anchor'),shift:shiftValues(values,'cycle')});
+      notice = 'График 2/2 сохранён';
+    }
+    if (form.id === 'manual-booking') {
+      if (moving) {
+        await api('/api/crm/move',{id:moving.id,date:text('move-date'),start:Number(text('start'))});
+        crmDate = text('move-date'); crmMonth = crmDate.slice(0,7); moving = undefined;
+        notice = 'Запись перенесена. Клиентский календарь обновлён';
+      } else {
+        const id = form.dataset.requestId ??= crypto.randomUUID();
+        await api('/api/crm/manual',{name:text('name'),master:text('master'),service:text('service'),date:crmDate,start:Number(text('start')),requestId:id});
+        notice = 'Запись создана. Это время занято в клиентском календаре';
+      }
+    }
+    await loadCrm();
+  } catch (error) {
+    let feedback = form.querySelector<HTMLParagraphElement>('[role="alert"]');
+    if (!feedback) { feedback = document.createElement('p'); feedback.className = 'error'; feedback.setAttribute('role','alert'); form.append(feedback); }
+    feedback.textContent = message(error);
+  } finally { saving = false; if (submit.isConnected) submit.disabled = false; }
 }
 
 async function reserve() {
@@ -371,6 +483,7 @@ const actions: Record<string, () => void> = {
   confirm: () => void reserve(),
   'retry-slots': () => void loadSlots(),
   'crm-refresh': () => void loadCrm(),
+  'stop-move': () => { moving = undefined; render(); },
   dismiss: () => { notice = ''; render(); },
 };
 
@@ -387,6 +500,11 @@ root.addEventListener('click', event => {
   else if (fields.slot) { selected = Number(fields.slot); key = ''; tg?.HapticFeedback?.selectionChanged(); render(); }
   else if (fields.complete) void changeStatus(fields.complete, 'completed');
   else if (fields.cancel) void changeStatus(fields.cancel, 'cancelled');
+  else if (fields.move) {
+    moving = crmRows.find(row => row.id === fields.move);
+    render();
+    root.querySelector('#manual-booking')?.scrollIntoView({block:'center'});
+  }
   else if (fields.repeat) {
     const item = data.bookings.find(entry => entry.id === fields.repeat);
     if (item) start(undefined, item);
@@ -395,11 +513,17 @@ root.addEventListener('click', event => {
 root.addEventListener('change', event => {
   const input = event.target as HTMLInputElement;
   if (saving) return;
-  if (input.id === 'branch') { branch = input.value; master = masters.find(item => item.branch === branch)!.id; resetSelection(); render(); }
+  if (input.id === 'branch') { branch = input.value; master = data.masters.find(item => item.branch === branch)!.id; resetSelection(); render(); }
   if (input.id === 'service') { service = input.value; resetSelection(); render(); }
   if (input.id === 'spend') { spend = input.checked; key = ''; render(); }
   if (input.id === 'crm-date' && input.value) { crmDate = input.value; crmMonth = crmDate.slice(0, 7); void loadCrm(); }
   if (input.id === 'crm-branch') { crmBranch = input.value; void loadCrm(); }
+  if (input.id === 'schedule-master') { activeMaster = input.value; render(); }
+  const form = input.form;
+  if (form?.id === 'manual-booking') {
+    delete form.dataset.requestId;
+    if (['master','service','move-date'].includes(input.name)) void loadManualSlots();
+  }
 });
 root.addEventListener('submit', event => {
   event.preventDefault();
@@ -408,7 +532,7 @@ root.addEventListener('submit', event => {
     crmKey = String(new FormData(form).get('key') ?? '');
     sessionStorage.setItem('forma-crm-key', crmKey);
     void loadCrm();
-  }
+  } else if (['create-master','date-shift','weekly-shift','cycle-shift','manual-booking'].includes(form.id)) void saveCrmForm(form);
 });
 
 function syncTelegram() {
@@ -427,6 +551,7 @@ function syncTelegram() {
 async function init() {
   try {
     data = await api<Bootstrap>('/api/bootstrap');
+    master = data.masters.find(item => item.branch === branch)!.id;
     date = (query.get('repeat') ? dateKey(timestamp(data.today) + DAY) : data.today);
     month = date.slice(0, 7);
     crmDate = data.today;
@@ -455,3 +580,25 @@ if (insideTelegram && tg) {
   tg.MainButton.onClick(() => { if (step === 1) actions.next(); else void reserve(); });
 }
 void init();
+
+async function syncViews() {
+  if (!data || saving || document.visibilityState !== 'visible') return;
+  if (crm) {
+    if (!root.querySelector('form :focus')) await loadCrm();
+    return;
+  }
+  try {
+    const current = await api<Bootstrap>('/api/bootstrap');
+    if (saving) return;
+    data = current;
+    if (confirmed && data.bookings.find(item => item.id === confirmed?.id)?.status === 'cancelled') {
+      confirmed = undefined;
+      screen = 'profile';
+    }
+    if (screen === 'booking' && step === 2 && !confirmed) await loadSlots(true);
+    else render();
+  } catch { /* Keep the current view if background refresh cannot reach the API. */ }
+}
+
+window.addEventListener('storage',event => { if (staticDemo && event.key === 'forma-pages-v1') void syncViews(); });
+document.addEventListener('visibilitychange',() => void syncViews());

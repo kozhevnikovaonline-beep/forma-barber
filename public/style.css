@@ -153,6 +153,19 @@ input[type=checkbox] {accent-color:var(--gold);width:20px;height:20px}
 .success .visit {margin:14px 0}
 .crm-filters,#crm-key {display:flex;gap:12px;align-items:end;margin-bottom:14px;flex-wrap:wrap}
 .crm-grid {display:grid;grid-template-columns:minmax(240px, .8fr) minmax(0, 1.4fr);align-items:start;gap:16px}
+.crm-tools,.crm-form,.crm-insights {display:grid;gap:12px;margin-top:16px}
+.crm-tools summary,.client-directory summary {cursor:pointer;font-weight:800;color:var(--gold)}
+.crm-tools summary + label,.weekly {margin-top:14px}
+.shift-fields,.crm-metrics {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.shift-row {border:1px solid var(--line);padding:10px;border-radius:12px}
+.crm-check {display:flex;align-items:center}
+.crm-metrics {grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.crm-metrics .panel {display:grid;gap:6px}
+.crm-metrics strong {color:var(--gold);font-size:1.3rem}
+.clients-table {overflow:auto;margin:10px 0}
+.clients-table table {width:100%;border-collapse:collapse;text-align:left}
+.clients-table td,.clients-table th {padding:9px;border-bottom:1px solid var(--line)}
+.days button.no-windows {color:#cca599;background:repeating-linear-gradient(135deg,#241a17,#241a17 5px,#32241e 5px,#32241e 7px)}
 #crm-key {margin-top:12px;margin-bottom:0}
 @media (max-width:720px) {
   .top {padding-left:16px;padding-right:16px;padding-bottom:14px}

@@ -2,7 +2,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { randomUUID } from 'node:crypto';
 import { readFile, mkdir } from 'node:fs/promises';
 import { dirname, extname, resolve } from 'node:path';
-import { branches, dateKey, DAY, masters, services, tiers, timestamp } from './catalog.js';
+import { branches, dateKey, DAY, services, tiers, timestamp } from './catalog.js';
+import { ScheduleError } from './schedule.js';
+import { crmSummary, sampleHistory } from './crm-summary.js';
 import { verifyInitData, equal, type Identity } from './telegram-auth.js';
 import { AppError, openStore, type Booking } from './store.js';
 import { createBot } from './bot.js';
@@ -20,7 +22,6 @@ if (!demo && (!token || !/^https:\/\/[^/]+$/.test(publicUrl) || !/^[\w-]{16,256}
 const path = resolve(process.env.DATABASE_PATH || 'data/forma.sqlite');
 await mkdir(dirname(path), {recursive: true});
 const store = openStore(path);
-if (demo) store.seed();
 const bot = !demo ? createBot(store, {token, url: publicUrl, admins}) : undefined;
 const requests = new Map<string, {count: number; until: number}>();
 setInterval(() => {
@@ -66,6 +67,7 @@ const types: Record<string, string> = {'.html':'text/html; charset=utf-8', '.js'
 const publicFiles = new Map([
   ['/', 'public/index.html'], ['/crm', 'public/index.html'], ['/style.css', 'public/style.css'],
   ['/client.js', 'dist/client.js'], ['/catalog.js', 'dist/catalog.js'],
+  ['/schedule.js', 'dist/schedule.js'], ['/crm-view.js', 'dist/crm-view.js'], ['/crm-summary.js', 'dist/crm-summary.js'],
   ['/hero.jpg', 'public/hero.jpg'], ['/winter.jpg', 'public/winter.jpg'],
 ]);
 
@@ -95,17 +97,21 @@ const server = createServer(async (req, res) => {
         if (origin && origin !== (publicUrl || 'http://' + req.headers.host)) throw new AppError(403, 'Недопустимый источник запроса');
       }
       const user = identity(req, res);
+      const scope = demo ? user.id : '';
       store.customer(user, demo ? undefined : user.id);
       if (method === 'GET' && route === '/api/bootstrap') {
-        return json(res, {branches, masters, services, tiers, demo, today: dateKey(now), last: dateKey(now + 30 * DAY),
+        return json(res, {branches, masters:store.team(scope).masters, services, tiers, demo, today: dateKey(now), last: dateKey(now + 30 * DAY),
           profile: store.profile(user.id), bookings: store.upcoming(user.id)});
       }
       if (method === 'GET' && route === '/api/slots') {
         const fields = url.searchParams;
-        return json(res, store.slots(fields.get('master'), fields.get('service'), fields.get('date')));
+        return json(res, store.slots(fields.get('master'), fields.get('service'), fields.get('date'),now,scope));
+      }
+      if (method === 'GET' && route === '/api/calendar') {
+        return json(res, store.calendar(url.searchParams.get('master'),url.searchParams.get('service'),now,scope));
       }
       if (method === 'POST' && route === '/api/bookings') {
-        const booking = store.book(user, await body(req), Date.now(), demo);
+        const booking = store.book(user, await body(req), Date.now(), demo,scope);
         void bot?.processJobs().catch(() => console.error('Ошибка обработки очереди Telegram'));
         return json(res, booking, 201);
       }
@@ -114,6 +120,26 @@ const server = createServer(async (req, res) => {
       if (route.startsWith('/api/crm/')) {
         const canManage = demo ? (!publicUrl || (demoCrmKey.length >= 16 && equal(String(req.headers['x-demo-crm-key'] ?? ''), demoCrmKey))) : admins.has(user.id);
         if (!canManage) throw new AppError(403, 'Откройте CRM командой /crm из аккаунта администратора');
+        if (method === 'GET' && route === '/api/crm/team') return json(res,store.team(scope));
+        if (method === 'POST' && route === '/api/crm/masters') return json(res,store.createMaster(await body(req),scope),201);
+        if (method === 'POST' && route === '/api/crm/shift') return json(res,store.shift(await body(req),scope));
+        if (method === 'POST' && route === '/api/crm/manual') return json(res,store.manualBooking(await body(req),scope),201);
+        if (method === 'GET' && route === '/api/crm/move-slots') {
+          return json(res,store.moveWindows(url.searchParams.get('id'),url.searchParams.get('date'),scope));
+        }
+        if (method === 'POST' && route === '/api/crm/move') {
+          const booking = store.move(await body(req),scope);
+          void bot?.processJobs().catch(() => console.error('Ошибка обработки очереди Telegram'));
+          return json(res,booking);
+        }
+        if (method === 'GET' && route === '/api/crm/summary') {
+          const branch = url.searchParams.get('branch') ?? '';
+          if (branch && !branches.some(item => item.id === branch)) throw new AppError(400,'Выберите филиал');
+          const rows = store.db.prepare(`SELECT customer,name,branch,service,master,start,price,status FROM bookings
+            WHERE start>=? AND start<? AND (?='' OR customer=? OR instr(customer,? || ':manual:')=1)`)
+            .all(timestamp(dateKey(now - 29 * DAY)),timestamp(dateKey(now + DAY)),scope,scope,scope) as Booking[];
+          return json(res,crmSummary(demo ? [...rows,...sampleHistory(now)] : rows,branch,now));
+        }
         if (method === 'GET' && route === '/api/crm/bookings') {
           const date = url.searchParams.get('date') ?? '';
           if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(timestamp(date)) || dateKey(timestamp(date)) !== date) throw new AppError(400, 'Выберите дату');
@@ -121,14 +147,14 @@ const server = createServer(async (req, res) => {
           if (branch && !branches.some(item => item.id === branch)) throw new AppError(400, 'Выберите филиал');
           const start = timestamp(date);
           const rows = store.db.prepare(`SELECT * FROM bookings WHERE start>=? AND start<? AND (?='' OR branch=?)
-            AND (?='' OR customer=?) ORDER BY start`).all(start, start + DAY, branch, branch, demo ? user.id : '', demo ? user.id : '') as Booking[];
+            AND (?='' OR customer=? OR instr(customer,? || ':manual:')=1)
+            ORDER BY start`).all(start,start + DAY,branch,branch,scope,scope,scope) as Booking[];
           return json(res, rows);
         }
         if (method === 'POST' && route === '/api/crm/status') {
           const input = await body(req);
-          if (typeof input.id !== 'string') throw new AppError(400, 'Выберите запись');
-          if (demo && !store.upcoming(user.id).some(item => item.id === input.id)) throw new AppError(404, 'Запись не найдена');
-          return json(res, store.change(input.id, input.action));
+          const booking = store.crmBooking(input.id,scope);
+          return json(res, store.change(booking.id, input.action));
         }
       }
       throw new AppError(404, 'Адрес не найден');
@@ -139,7 +165,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, {'Content-Type': types[extname(file)], 'Cache-Control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=3600'});
     res.end(method === 'HEAD' ? undefined : data);
   } catch (error) {
-    if (error instanceof AppError) return json(res, {error: error.message}, error.status);
+    if (error instanceof AppError || error instanceof ScheduleError) return json(res, {error: error.message}, error.status);
     console.error('Ошибка обработки запроса', error instanceof Error ? error.name : 'Unknown');
     json(res, {error: 'Не удалось выполнить запрос. Попробуйте ещё раз'}, 500);
   }
