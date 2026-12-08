@@ -41,6 +41,7 @@ export function shiftOn(team: Team, master: string, day: string): Shift | null {
 }
 
 export const overlaps = (a:Interval, b:Interval) => a.start < b.end && a.end > b.start;
+export const isOnlineSlot = ({start}:Pick<Interval,'start'>) => start % (30 * 60_000) === 0;
 
 function lunch(shift: Shift, day:string) {
   return {start:timestamp(day, shift.breakStart), end:timestamp(day, shift.breakEnd)};

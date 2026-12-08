@@ -68,7 +68,9 @@ Invoke-RestMethod -Uri "https://api.telegram.org/bot$($env:BOT_TOKEN)/getWebhook
 
 ## GitHub и деплой
 
-GitHub Actions запускает проверку при push и pull request. [Демо на GitHub Pages](https://kozhevnikovaonline-beep.github.io/forma-barber/) хранит тестовые записи в браузере. Демо CRM открывается по ссылке внизу приложения и показывает записи того же браузера. Само приложение использует сервер Node.js и постоянную базу SQLite.
+GitHub Actions запускает проверку при push и pull request. [Приложение на GitHub Pages](https://kozhevnikovaonline-beep.github.io/forma-barber/) и [CRM](https://kozhevnikovaonline-beep.github.io/forma-barber/?screen=crm) используют тестовые записи из одного браузера. Само приложение использует сервер Node.js и постоянную базу SQLite.
+
+Клиент может начать визит в :00 или :30. Календарь учитывает полную длительность услуги. В CRM для ручной записи и переноса доступен шаг 15 минут.
 
 Для ссылок «Приведи друга» укажите `TELEGRAM_BOT_USERNAME` и включите Main Mini App в BotFather. Другу нужно принять приглашение до первой записи. После завершения его первого визита в CRM вы получите 1 000 бонусов, друг — 500. В демо на Pages кнопка «Открыть как друг» создаёт отдельный профиль в том же браузере.
 
@@ -102,6 +104,8 @@ npm start
 - [Barney Goodman — интерьер для главной](https://unsplash.com/photos/an-empty-barbershop-interior-with-several-chairs-and-mirrors-AXurvQTtO3Y)
 - [The New York Public Library, винтажный барбершоп](https://unsplash.com/photos/barber-cutting-hair-in-a-vintage-barbershop-0eqUBcAeOtc)
 
-Фото услуг: [Chris Knight — мужская стрижка](https://unsplash.com/photos/person-trimming-mans-hair-vI3m5UnZ0aQ), [Mr Shave — оформление бороды](https://unsplash.com/photos/barber-trimming-beard-in-salon-4k60yfGy7fU), [John Karlo Mendoza — стрижка в барбершопе](https://unsplash.com/photos/barber-cutting-mans-hair-idzUojjazCg), [Kristina Goncharova — стрижка машинкой](https://unsplash.com/photos/barber-cutting-hair-with-clippers-in-a-salon-pO49qpbotvA).
+Фото услуг: [John Rodriguez — мужская стрижка](https://unsplash.com/photos/barber-cutting-hair-in-salon-b7uhpkv7yhQ), [Mr Shave — оформление бороды](https://unsplash.com/photos/barber-trimming-beard-in-salon-4k60yfGy7fU), [John Karlo Mendoza — стрижка в барбершопе](https://unsplash.com/photos/barber-cutting-mans-hair-idzUojjazCg), [Kristina Goncharova — стрижка машинкой](https://unsplash.com/photos/barber-cutting-hair-with-clippers-in-a-salon-pO49qpbotvA).
+
+Стоковые портреты для демонстрационных профилей: [Volodymyr Kozhevnikov](https://unsplash.com/photos/portrait-of-man-with-short-hair-NbXjJOEfNeo), [Alexander Sutton](https://unsplash.com/photos/man-with-short-hair-beard-and-mustache-k3qHyLgkZgM), [Michael Odida](https://unsplash.com/photos/young-man-portrait-in-black-white-u3XflW1cSI8), [Dmitry Reshetnikov](https://unsplash.com/photos/man-with-beard-wearing-black-shirt-outdoors-5Xh7Q-H0x7A).
 
 [Лицензия Unsplash](https://unsplash.com/license) · [Telegram Mini Apps API](https://core.telegram.org/bots/webapps)

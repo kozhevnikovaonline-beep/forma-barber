@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, mkdir } from 'node:fs/promises';
 import { dirname, extname, resolve } from 'node:path';
 import { branches, dateKey, DAY, tiers, timestamp } from './catalog.js';
-import { ScheduleError, validDay, type Team } from './schedule.js';
+import { isOnlineSlot, ScheduleError, validDay, type Team } from './schedule.js';
 import {allows,demoOccupancyForPeriod,editOffer,editRole,editService,loadPeriod,log,periodLoad,type Access,type Attendance,type Contact} from './operations.js';
 import { crmSummary, sampleHistory } from './crm-summary.js';
 import { verifyInitData, equal, type Identity } from './telegram-auth.js';
@@ -77,6 +77,7 @@ const publicFiles = new Map([
   ['/hero-interior.webp', 'public/hero-interior.webp'], ['/winter.jpg', 'public/winter.jpg'],
   ['/service-hair.webp', 'public/service-hair.webp'], ['/service-beard.webp', 'public/service-beard.webp'],
   ['/service-combo.webp', 'public/service-combo.webp'], ['/service-machine.webp', 'public/service-machine.webp'],
+  ...['anton','ilya','mark','denis'].map(id => ['/master-' + id + '.webp','public/master-' + id + '.webp'] as const),
 ]);
 
 const server = createServer(async (req, res) => {
@@ -130,14 +131,14 @@ const server = createServer(async (req, res) => {
           return row;
         }));
       }
-      if (demo && method === 'POST' && route === '/api/bookings/attendance') {
+      if (method === 'POST' && route === '/api/bookings/attendance') {
         const input = await body(req);
         if (input.action !== 'confirmed' && input.action !== 'move_requested') throw new AppError(400,'Выберите действие');
         return json(res,store.attendance(String(input.id),user.id,Number(input.start),input.action as Attendance,now,scope));
       }
       if (method === 'GET' && route === '/api/slots') {
         const fields = url.searchParams;
-        return json(res, store.slots(fields.get('master'), fields.get('service'), fields.get('date'),now,scope));
+        return json(res, store.slots(fields.get('master'), fields.get('service'), fields.get('date'),now,scope).filter(isOnlineSlot));
       }
       if (method === 'GET' && route === '/api/calendar') {
         return json(res, store.calendar(url.searchParams.get('master'),url.searchParams.get('service'),now,scope));
@@ -215,6 +216,11 @@ const server = createServer(async (req, res) => {
         if (method === 'POST' && route === '/api/crm/manual') {
           const input = await body(req); permitted(input.master);
           return json(res,store.manualBooking(input,scope,now,actor),201);
+        }
+        if (method === 'GET' && route === '/api/crm/manual-slots') {
+          const fields = url.searchParams;
+          permitted(fields.get('master'));
+          return json(res,store.slots(fields.get('master'),fields.get('service'),fields.get('date'),now,scope));
         }
         if (method === 'GET' && route === '/api/crm/move-slots') {
           const row = store.crmBooking(url.searchParams.get('id'),scope);

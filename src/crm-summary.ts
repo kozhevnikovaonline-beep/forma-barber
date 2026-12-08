@@ -64,7 +64,7 @@ export function sampleHistory(now:number): Visit[] {
       customer:'sample-' + customer,name:names[customer],branch:master.branch,master:master.id,service:service.id,
       start:timestamp(dateKey(now - (index < 18 ? index + 1 : index + 17) * DAY),'13:00'),
       price:service.prices[master.tier],balance:120 + customer * 65,status:index % 7 === 0 ? 'cancelled' : 'completed',
-      username:'demo_neformat_' + (customer + 1),phone:'000 000 00 ' + String(customer + 1).padStart(2,'0'),city:'Москва',
+      username:'neformat_guest_' + (customer + 1),phone:'000 000 00 ' + String(customer + 1).padStart(2,'0'),city:'Москва',
     };
   });
 }

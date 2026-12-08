@@ -38,6 +38,23 @@ test('SQLite CRM and booking share shifts, breaks, visit durations and manual re
   assert.ok(store.calendar(master,'hair',now,scope).includes(date));
 });
 
+test('online starts use half hours while CRM can fill a quarter-hour opening', t => {
+  const store = openStore(':memory:');
+  t.after(() => store.db.close());
+  const date = '2026-12-08';
+  const now = timestamp('2026-12-07','09:00');
+  const user = {id:'100',name:'Александр'};
+  store.customer(user);
+  const master = 'anton';
+  const start = timestamp(date,'10:15');
+  store.shift(form(master,date,{shift:{open:'10:15',close:'11:15',breakStart:'',breakEnd:''}}),'',now);
+  const visit = {master,date,service:'hair',start,spend:false,requestId:randomUUID()};
+  assert.ok(store.calendar(master,'hair',now).includes(date));
+  assert.throws(() => store.book(user,visit,now),{status:409});
+  assert.equal(store.manualBooking({...visit,name:'Глеб Макаров'},'',now).start,start);
+  assert.ok(store.slots(master,'beard',date,now).every(slot => slot.status !== 'free'));
+});
+
 test('cycle 2/2 and an override drive the same customer calendar', t => {
   const store = openStore(':memory:');
   t.after(() => store.db.close());
@@ -96,6 +113,9 @@ test('Pages demo shares CRM mutations with the client without leaking manually b
   const {id:master} = await demoApi('/api/crm/masters',{name:'Иван Сафонов',branch:'patriki',tier:1});
   await demoApi('/api/crm/shift',form(master,date,{shift}));
   const endpoint = '/api/slots?' + new URLSearchParams({master,service:'hair',date});
+  const crmEndpoint = endpoint.replace('/api/slots','/api/crm/manual-slots');
+  assert.ok((await demoApi(endpoint)).every(row => row.start % (30 * 60_000) === 0));
+  assert.ok((await demoApi(crmEndpoint)).some(row => row.start % (30 * 60_000) !== 0));
   const start = timestamp(date,'10:00');
   assert.equal((await demoApi(endpoint)).find(row => row.start === start).status,'free');
   const booking = await demoApi('/api/crm/manual',{master,service:'hair',date,start,requestId:randomUUID(),name:'Глеб Макаров'});

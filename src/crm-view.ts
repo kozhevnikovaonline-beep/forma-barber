@@ -93,12 +93,12 @@ export function crmBookingForm(team:Team,active:string,date:string,moving:Bookin
     </details>`;
 }
 
-export function crmInsights(summary: ReturnType<typeof crmSummary>, demo:boolean) {
+export function crmInsights(summary: ReturnType<typeof crmSummary>) {
   const stats = [['Записи',summary.count],['Завершено',summary.completed],['Отменено',summary.cancelled],['Неявки',summary.noShow],
     ['Сумма завершённых визитов',rub(summary.revenue)],['Средний чек',rub(summary.average)],['Вернулись из прошлых периодов',summary.returning]];
   return `<section class="crm-insights"><div class="section-head"><h2>Последние 30 дней</h2></div>
     <div class="crm-metrics">${stats.map(([title,value]) => `<div class="panel"><span>${title}</span><strong>${value}</strong></div>`).join('')}</div>
-    ${demo ? '<small class="muted">В демо есть вымышленные прошлые визиты.</small>' : ''}</section>
+    </section>
     <section class="panel master-analytics"><h2>По мастерам</h2>
       ${summary.masters.length ? '<div class="crm-table-wrap"><table class="crm-table"><thead><tr>' +
         ['Мастер','Записи','Завершено','Отменено','Неявки','Сумма визитов','Средний чек'].map(label => '<th scope="col">' + label + '</th>').join('') +
@@ -107,7 +107,7 @@ export function crmInsights(summary: ReturnType<typeof crmSummary>, demo:boolean
         '</tbody></table></div>' : '<p class="muted">В выбранном филиале пока нет мастеров.</p>'}</section>`;
 }
 
-export function crmClients(summary: ReturnType<typeof crmSummary>, demo:boolean) {
+export function crmClients(summary: ReturnType<typeof crmSummary>) {
   const when = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
   const label = (date:number|null) => date === null ? '—' : when.format(date);
   const statuses = {confirmed:'Запланирована',completed:'Завершена',cancelled:'Отменена',no_show:'Не пришёл'};
@@ -122,6 +122,5 @@ export function crmClients(summary: ReturnType<typeof crmSummary>, demo:boolean)
             ${branches.find(branch => branch.id === visit.branch)?.name ?? ''} · ${statuses[visit.status]} · ${rub(visit.price)}</li>`).join('')}</ul>
         </details></td><td>${client.balance}</td><td>${client.username ? '@' + escapeHtml(client.username) : '—'}</td>
           <td>${escapeHtml(client.phone || '—')}</td><td>${escapeHtml(client.city || '—')}</td></tr>`).join('') + '</tbody></table></div><p id="crm-search-empty" hidden>Клиенты не найдены.</p>' : '<p>Записей пока нет.</p>'}
-      ${demo ? '<small class="muted">В демонстрационной аналитике есть вымышленные прошлые визиты.</small>' : ''}
     </section>`;
 }

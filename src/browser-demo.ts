@@ -1,10 +1,11 @@
 import { dateKey, DAY, discountOffer, inviteCodePattern, quote, referralReward, timestamp, type Referral } from './catalog.js';
-import { addMaster, configureShift, demoBusy, enumerateSlots, initialTeam, personName, type Team } from './schedule.js';
+import { addMaster, configureShift, demoBusy, enumerateSlots, initialTeam, isOnlineSlot, personName, type Team } from './schedule.js';
 import { crmSummary, sampleHistory } from './crm-summary.js';
 import type { Booking } from './store.js';
 import {contact,demoOccupancyForPeriod,editOffer,editRole,editService,emptyContact,initialOperations,loadPeriod,log,periodLoad,waitRequest,type Access,type Contact,type Operations} from './operations.js';
 
 const storageKey = 'forma-pages-v1';
+const ownerName = 'Владелец';
 type DemoState = { balances:Record<string,number>; codes:Record<string,string>;
   referrals:Record<string,{inviter:string;awarded:boolean}>; bookings:Booking[]; team:Team; operations:Operations; contacts:Record<string,Contact> };
 
@@ -52,11 +53,11 @@ function handle(path: string, payload?: object): unknown {
   const invite = new URLSearchParams(location.search).get('ref') ?? '';
   const client = inviteCodePattern.test(invite) && Object.values(state.codes).includes(invite) ? 'friend:' + invite : 'demo';
   const name = client === 'demo' ? 'Александр' : 'Гость по приглашению';
-  const defaultContact = client === 'demo' ? {...emptyContact,username:'demo_alex_neformat',city:'Москва'} : emptyContact;
+  const defaultContact = client === 'demo' ? {...emptyContact,username:'alex_neformat',city:'Москва'} : emptyContact;
   const input = payload as Record<string,unknown> | undefined;
   const wait = () => ops.wait.filter(row => row.date >= dateKey(now)).map(row => {
     const start = ['waiting','offered'].includes(row.state) && ops.services.some(item => item.id === row.service && item.active !== false) ?
-      availability(state,row.master,row.service,row.date,now).find(slot => slot.status === 'free' &&
+      availability(state,row.master,row.service,row.date,now).find(slot => slot.status === 'free' && isOnlineSlot(slot) &&
         slot.start >= timestamp(row.date,row.from) && slot.end <= timestamp(row.date,row.until))?.start : undefined;
     return {...row,start};
   });
@@ -82,18 +83,19 @@ function handle(path: string, payload?: object): unknown {
     state.contacts[client] = {...(state.contacts[client] ?? defaultContact),...contact(input)};
     save(state); return state.contacts[client];
   }
-  if (route === '/api/crm/settings') return {...ops,access:{role:'owner'} as Access,wait:undefined};
+  if (route === '/api/crm/settings') return {...ops,access:{role:'owner'} as Access,wait:undefined,
+    audit:ops.audit.map(row => ['Демо-владелец','Демо'].includes(row.actor) ? {...row,actor:ownerName} : row)};
   if (route === '/api/crm/services' && input) {
     const row = editService(ops,input,crypto.randomUUID());
-    log(ops,'Демо-владелец','Изменена услуга',row.name); save(state); return row;
+    log(ops,ownerName,'Изменена услуга',row.name); save(state); return row;
   }
   if (route === '/api/crm/offers' && input) {
     const row = editOffer(ops,input,crypto.randomUUID());
-    log(ops,'Демо-владелец','Изменена акция',row.name); save(state); return row;
+    log(ops,ownerName,'Изменена акция',row.name); save(state); return row;
   }
   if (route === '/api/crm/roles' && input) {
     const id = editRole(ops,state.team,input);
-    log(ops,'Демо-владелец','Изменена роль',id); save(state); return {id};
+    log(ops,ownerName,'Изменена роль',id); save(state); return {id};
   }
   if (route === '/api/crm/load') {
     const date = params.get('date') ?? '';
@@ -111,17 +113,21 @@ function handle(path: string, payload?: object): unknown {
   if ((route === '/api/wait/cancel' || route === '/api/crm/wait') && input) {
     const row = ops.wait.find(item => item.id === input.id && (route === '/api/crm/wait' || item.customer === client));
     if (!row || !['waiting','offered'].includes(row.state)) throw new Error('Заявка не найдена');
-    row.state = 'cancelled'; log(ops,'Демо','Отменена заявка ожидания',row.id); save(state); return row;
+    row.state = 'cancelled'; log(ops,route === '/api/crm/wait' ? ownerName : name,'Отменена заявка ожидания',row.id); save(state); return row;
   }
   if (route === '/api/bookings/attendance' && input) {
     const row = clientBookings.find(item => item.id === input.id && item.start === input.start && item.start > now && item.status === 'confirmed');
     if (!row || (input.action !== 'confirmed' && input.action !== 'move_requested')) throw new Error('Эта запись уже изменилась');
+    if (row.attendance === input.action) return row;
     row.attendance = input.action;
     log(ops,name,input.action === 'confirmed' ? 'Клиент подтвердил визит' : 'Клиент запросил перенос',row.id); save(state); return row;
   }
-  if (route === '/api/slots') return availability(state, params.get('master') ?? '', params.get('service') ?? '', params.get('date') ?? '', now);
+  if (route === '/api/slots' || route === '/api/crm/manual-slots') {
+    const windows = availability(state,params.get('master') ?? '',params.get('service') ?? '',params.get('date') ?? '',now);
+    return route === '/api/slots' ? windows.filter(isOnlineSlot) : windows;
+  }
   if (route === '/api/calendar') return Array.from({length:31},(_,index) => dateKey(now + index * DAY)).filter(day =>
-    !availability(state,params.get('master') ?? '',params.get('service') ?? '',day,now).some(slot => slot.status === 'free'));
+    !availability(state,params.get('master') ?? '',params.get('service') ?? '',day,now).some(slot => slot.status === 'free' && isOnlineSlot(slot)));
   if (route === '/api/crm/team') return state.team;
   if (route === '/api/crm/summary') {
     const balances = new Map<string,number>();
@@ -131,20 +137,20 @@ function handle(path: string, payload?: object): unknown {
     for (const [id,balance] of Object.entries(state.balances)) balances.set(id,balance);
     return crmSummary([
       ...state.bookings.map(row => ({...row,...(state.contacts[row.customer] ?? (row.customer === 'demo' ?
-        {...emptyContact,username:'demo_alex_neformat',city:'Москва'} : emptyContact)),balance:balances.get(row.customer) ?? 0})),
+        {...emptyContact,username:'alex_neformat',city:'Москва'} : emptyContact)),balance:balances.get(row.customer) ?? 0})),
       ...sampleHistory(now),
     ],params.get('branch') ?? '',now,state.team.masters);
   }
   if (route === '/api/crm/masters' && payload) {
     const master = addMaster(state.team,payload as Record<string,unknown>,crypto.randomUUID());
-    log(ops,'Демо-владелец','Добавлен мастер',master.name);
+    log(ops,ownerName,'Добавлен мастер',master.name);
     save(state);
     return master;
   }
   if (route === '/api/crm/shift' && payload) {
     const input = payload as Record<string,unknown>;
     configureShift(state.team,input,state.bookings.filter(row => row.master === input.master && row.status === 'confirmed' && row.end > now));
-    log(ops,'Демо-владелец','Изменён график',state.team.masters.find(item => item.id === input.master)?.name ?? '');
+    log(ops,ownerName,'Изменён график',state.team.masters.find(item => item.id === input.master)?.name ?? '');
     save(state);
     return state.team;
   }
@@ -157,7 +163,7 @@ function handle(path: string, payload?: object): unknown {
     const selected = windows.find(slot => slot.start === input?.start && slot.status === 'free');
     if (!selected) throw new Error('Это время уже недоступно. Выберите другое');
     row.start = selected.start; row.end = selected.end; row.attendance = 'pending';
-    log(ops,'Демо-владелец','Перенесена запись',row.id);
+    log(ops,ownerName,'Перенесена запись',row.id);
     save(state);
     return row;
   }
@@ -175,7 +181,8 @@ function handle(path: string, payload?: object): unknown {
     }
     const master = state.team.masters.find(entry => entry.id === input.master);
     const service = ops.services.find(entry => entry.id === input.service && entry.active !== false);
-    if (!master || !service || !availability(state, master.id, service.id, input.date, now).some(slot => slot.start === input.start && slot.status === 'free')) {
+    if (!master || !service || (!manual && !isOnlineSlot(input)) ||
+        !availability(state, master.id, service.id, input.date, now).some(slot => slot.start === input.start && slot.status === 'free')) {
       throw new Error('Это время уже недоступно. Выберите другое');
     }
     const first = !manual && !clientBookings.some(row => row.status !== 'cancelled');
@@ -196,7 +203,7 @@ function handle(path: string, payload?: object): unknown {
       if (wait.customer === customer && wait.date === input.date && wait.service === service.id &&
           ['waiting','offered'].includes(wait.state)) wait.state = 'booked';
     }
-    log(ops,manual ? 'Демо-владелец' : name,'Создана запись',row.id);
+    log(ops,manual ? ownerName : name,'Создана запись',row.id);
     save(state);
     return row;
   }
@@ -225,7 +232,7 @@ function handle(path: string, payload?: object): unknown {
       state.balances[row.customer] += referralReward.friend;
       state.balances[reward.inviter] = (state.balances[reward.inviter] ?? 0) + referralReward.inviter;
     }
-    log(ops,cancel ? name : 'Демо-владелец',action === 'cancelled' ? 'Отменена запись' : action === 'no_show' ? 'Отмечена неявка' : 'Завершён визит',row.id);
+    log(ops,cancel ? name : ownerName,action === 'cancelled' ? 'Отменена запись' : action === 'no_show' ? 'Отмечена неявка' : 'Завершён визит',row.id);
     save(state);
     return row;
   }
