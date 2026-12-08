@@ -67,3 +67,6 @@ export function priceLines({ list_price, discount, first_discount, offer_name, u
   if (used) lines.push({ label:'Списанные бонусы', amount:'−' + rub(used), kind:'bonus' });
   return lines;
 }
+export const referralReward = {inviter:1000,friend:500} as const;
+export const inviteCodePattern = /^[a-f0-9]{32}$/;
+export type Referral = {code:string; invited:number; rewarded:number; joined:'pending'|'awarded'|null};

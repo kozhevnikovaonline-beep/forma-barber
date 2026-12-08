@@ -98,7 +98,13 @@ export function crmInsights(summary: ReturnType<typeof crmSummary>, demo:boolean
     ['Сумма завершённых визитов',rub(summary.revenue)],['Средний чек',rub(summary.average)],['Вернулись из прошлых периодов',summary.returning]];
   return `<section class="crm-insights"><div class="section-head"><h2>Последние 30 дней</h2></div>
     <div class="crm-metrics">${stats.map(([title,value]) => `<div class="panel"><span>${title}</span><strong>${value}</strong></div>`).join('')}</div>
-    ${demo ? '<small class="muted">В демо есть вымышленные прошлые визиты.</small>' : ''}</section>`;
+    ${demo ? '<small class="muted">В демо есть вымышленные прошлые визиты.</small>' : ''}</section>
+    <section class="panel master-analytics"><h2>По мастерам</h2>
+      ${summary.masters.length ? '<div class="crm-table-wrap"><table class="crm-table"><thead><tr>' +
+        ['Мастер','Записи','Завершено','Отменено','Неявки','Сумма визитов','Средний чек'].map(label => '<th scope="col">' + label + '</th>').join('') +
+        '</tr></thead><tbody>' + summary.masters.map(row => `<tr><th scope="row">${escapeHtml(row.name)}</th><td>${row.count}</td>
+          <td>${row.completed}</td><td>${row.cancelled}</td><td>${row.noShow}</td><td>${rub(row.revenue)}</td><td>${rub(row.average)}</td></tr>`).join('') +
+        '</tbody></table></div>' : '<p class="muted">В выбранном филиале пока нет мастеров.</p>'}</section>`;
 }
 
 export function crmClients(summary: ReturnType<typeof crmSummary>, demo:boolean) {

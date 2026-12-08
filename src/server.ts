@@ -14,6 +14,8 @@ const port = Number(process.env.PORT || 3439);
 const demo = process.env.DEMO_MODE === 'true';
 const sharedDemo = demo && process.env.DEMO_SHARED === 'true';
 const token = process.env.BOT_TOKEN ?? '';
+const configuredBot = process.env.TELEGRAM_BOT_USERNAME?.replace(/^@/,'') ?? '';
+const botUsername = /^[a-zA-Z0-9_]{5,32}$/.test(configuredBot) ? configuredBot : '';
 const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET ?? '';
 const publicUrl = process.env.PUBLIC_URL?.replace(/\/$/, '') ?? '';
 const admins = new Set((process.env.CRM_ADMIN_IDS ?? '').split(',').map(id => id.trim()).filter(Boolean));
@@ -72,7 +74,7 @@ const publicFiles = new Map([
   ['/client.js', 'dist/client.js'], ['/catalog.js', 'dist/catalog.js'],
   ['/schedule.js', 'dist/schedule.js'], ['/crm-view.js', 'dist/crm-view.js'], ['/crm-summary.js', 'dist/crm-summary.js'],
   ['/operations.js', 'dist/operations.js'], ['/crm-operations.js', 'dist/crm-operations.js'],
-  ['/hero.jpg', 'public/hero.jpg'], ['/winter.jpg', 'public/winter.jpg'],
+  ['/hero-interior.webp', 'public/hero-interior.webp'], ['/winter.jpg', 'public/winter.jpg'],
   ['/service-hair.webp', 'public/service-hair.webp'], ['/service-beard.webp', 'public/service-beard.webp'],
   ['/service-combo.webp', 'public/service-combo.webp'], ['/service-machine.webp', 'public/service-machine.webp'],
 ]);
@@ -109,7 +111,12 @@ const server = createServer(async (req, res) => {
         const state = store.operations(scope);
         return json(res, {branches, masters:store.team(scope).masters, services:state.services,offers:state.offers.filter(offer => offer.active),tiers,demo,
           today:dateKey(now),last:dateKey(now + 30 * DAY),profile:store.profile(user.id),contact:store.customerContact(user.id),
+          referral:store.referral(user.id,scope),botUsername:demo ? '' : botUsername,
           bookings:store.upcoming(user.id),wait:store.currentWait(scope,now,user.id)});
+      }
+      if (method === 'POST' && route === '/api/referral/claim') {
+        const {code} = await body(req);
+        return json(res,store.claimReferral(user.id,code,scope));
       }
       if (method === 'POST' && route === '/api/profile/contact') return json(res,store.updateContact(user.id,await body(req)));
       if (method === 'POST' && route === '/api/wait') return json(res,store.joinWait(user,await body(req),scope),201);
@@ -229,7 +236,7 @@ const server = createServer(async (req, res) => {
             WHERE b.start>=? AND b.start<? AND (?='' OR b.customer=? OR instr(b.customer,? || ':')=1)`)
             .all(timestamp(dateKey(now - 364 * DAY)),timestamp(dateKey(now + 31 * DAY)),scope,scope,scope) as (Booking & {balance:number} & Contact)[];
           const filtered = (demo ? [...rows,...sampleHistory(now)] : rows).filter(row => allows(access,row));
-          const summary = crmSummary(filtered,branch,now);
+          const summary = crmSummary(filtered,branch,now,allowedTeam.masters);
           return json(res,access.role === 'master' ? {...summary,clients:[]} : summary);
         }
         if (method === 'GET' && (route === '/api/crm/bookings' || route === '/api/crm/load')) {

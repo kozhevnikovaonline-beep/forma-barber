@@ -126,9 +126,41 @@ test('browser CRM edits a service and offer in the same data used by online book
   await assert.rejects(demoApi('/api/slots?' + new URLSearchParams({master:'anton',service:item.id,date:day})));
   const history = await demoApi('/api/crm/summary');
   assert.ok(history.clients.every(client => client.city && client.username));
+  assert.equal(history.masters.reduce((total,master) => total + master.revenue,0),history.revenue);
+  const branchHistory = await demoApi('/api/crm/summary?branch=center');
+  assert.equal(branchHistory.masters.length,2);
+  assert.equal(branchHistory.masters.reduce((total,master) => total + master.count,0),branchHistory.count);
   assert.ok((await demoApi('/api/crm/settings')).audit.length >= 4);
   const report = await demoApi('/api/crm/load?' + new URLSearchParams({from:app.today,to:dateKey(timestamp(app.today) + 89 * DAY),branch:'center'}));
   assert.equal(report.days,90);
   assert.ok(report.scheduled > report.booked);
   assert.equal(report.rows.length,2);
+});
+
+test('browser demo invitation opens a separate client and rewards both balances', async t => {
+  const values = new Map();
+  const demoLocation = {origin:'https://example.invalid',search:''};
+  Object.defineProperty(globalThis,'location',{value:demoLocation,configurable:true});
+  Object.defineProperty(globalThis,'localStorage',{value:{getItem:key => values.get(key),setItem:(key,value) => values.set(key,value)},configurable:true});
+  t.after(() => {delete globalThis.location; delete globalThis.localStorage;});
+  const inviter = await demoApi('/api/bootstrap');
+  demoLocation.search = '?ref=' + inviter.referral.code;
+  const friend = await demoApi('/api/bootstrap');
+  assert.notEqual(friend.profile.name,inviter.profile.name);
+  await demoApi('/api/referral/claim',{code:inviter.referral.code});
+  const date = dateKey(timestamp(inviter.today) + 20 * DAY);
+  const shift = {open:'10:00',close:'19:00',breakStart:'14:00',breakEnd:'14:30'};
+  await demoApi('/api/crm/shift',{master:'anton',kind:'date',date,shift});
+  const params = new URLSearchParams({master:'anton',service:'hair',date});
+  const slot = (await demoApi('/api/slots?' + params)).find(row => row.status === 'free');
+  const booking = await demoApi('/api/bookings',{master:'anton',service:'hair',date,start:slot.start,requestId:crypto.randomUUID()});
+  const clock = Date.now;
+  Date.now = () => booking.end;
+  try {
+    await demoApi('/api/crm/status',{id:booking.id,action:'completed'});
+    await demoApi('/api/crm/status',{id:booking.id,action:'completed'});
+    assert.equal((await demoApi('/api/bootstrap')).profile.balance,500 + booking.earned);
+    demoLocation.search = '';
+    assert.equal((await demoApi('/api/bootstrap')).profile.balance,1000 + inviter.profile.balance);
+  } finally { Date.now = clock; }
 });

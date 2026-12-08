@@ -1,25 +1,37 @@
-import { dateKey, DAY, discountOffer, quote, timestamp } from './catalog.js';
+import { dateKey, DAY, discountOffer, inviteCodePattern, quote, referralReward, timestamp, type Referral } from './catalog.js';
 import { addMaster, configureShift, demoBusy, enumerateSlots, initialTeam, personName, type Team } from './schedule.js';
 import { crmSummary, sampleHistory } from './crm-summary.js';
 import type { Booking } from './store.js';
 import {contact,demoOccupancyForPeriod,editOffer,editRole,editService,emptyContact,initialOperations,loadPeriod,log,periodLoad,waitRequest,type Access,type Contact,type Operations} from './operations.js';
 
 const storageKey = 'forma-pages-v1';
-const name = 'Александр';
-type DemoState = { balance:number; bookings:Booking[]; team:Team; operations:Operations; contacts:Record<string,Contact> };
+type DemoState = { balances:Record<string,number>; codes:Record<string,string>;
+  referrals:Record<string,{inviter:string;awarded:boolean}>; bookings:Booking[]; team:Team; operations:Operations; contacts:Record<string,Contact> };
 
 function read(): DemoState {
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as DemoState | null;
-    if (saved && Number.isFinite(saved.balance) && Array.isArray(saved.bookings)) return {
+    const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as (Partial<DemoState> & {balance?:number}) | null;
+    if (saved && Array.isArray(saved.bookings)) return {
       ...saved,team:saved.team ?? initialTeam(true),operations:{...initialOperations(),...saved.operations},contacts:saved.contacts ?? {},
+      bookings:saved.bookings,balances:saved.balances ?? {demo:saved.balance ?? 480},codes:saved.codes ?? {},referrals:saved.referrals ?? {},
     };
   } catch { /* Start with a new demo session if browser data cannot be read. */ }
-  return {balance:480,bookings:[],team:initialTeam(true),operations:initialOperations(),contacts:{}};
+  return {balances:{demo:480},codes:{},referrals:{},bookings:[],team:initialTeam(true),operations:initialOperations(),contacts:{}};
 }
 
 function save(state: DemoState) {
   localStorage.setItem(storageKey, JSON.stringify(state));
+}
+
+function referral(state:DemoState,id:string):Referral {
+  if (!state.codes[id]) {
+    state.codes[id] = crypto.randomUUID().replaceAll('-','');
+    save(state);
+  }
+  const invitations = Object.values(state.referrals).filter(entry => entry.inviter === id);
+  const joined = state.referrals[id];
+  return {code:state.codes[id],invited:invitations.length,rewarded:invitations.filter(row => row.awarded).length,
+    joined:joined ? (joined.awarded ? 'awarded' : 'pending') : null};
 }
 
 function availability(state: DemoState, master: string, service: string, date: string, now: number, moving?:Booking) {
@@ -37,6 +49,10 @@ function handle(path: string, payload?: object): unknown {
   const now = Date.now();
   const state = read();
   const ops = state.operations;
+  const invite = new URLSearchParams(location.search).get('ref') ?? '';
+  const client = inviteCodePattern.test(invite) && Object.values(state.codes).includes(invite) ? 'friend:' + invite : 'demo';
+  const name = client === 'demo' ? 'Александр' : 'Гость по приглашению';
+  const defaultContact = client === 'demo' ? {...emptyContact,username:'demo_alex_neformat',city:'Москва'} : emptyContact;
   const input = payload as Record<string,unknown> | undefined;
   const wait = () => ops.wait.filter(row => row.date >= dateKey(now)).map(row => {
     const start = ['waiting','offered'].includes(row.state) && ops.services.some(item => item.id === row.service && item.active !== false) ?
@@ -44,17 +60,27 @@ function handle(path: string, payload?: object): unknown {
         slot.start >= timestamp(row.date,row.from) && slot.end <= timestamp(row.date,row.until))?.start : undefined;
     return {...row,start};
   });
-  const clientBookings = state.bookings.filter(row => row.customer === 'demo');
+  const clientBookings = state.bookings.filter(row => row.customer === client);
   const visits = clientBookings.filter(row => row.status === 'completed').length;
   if (route === '/api/bootstrap') return {
-    demo:true,today:dateKey(now),last:dateKey(now + 30 * DAY),masters:state.team.masters,profile:{name,balance:state.balance,visits},
-    services:ops.services,offers:ops.offers.filter(item => item.active),wait:wait().filter(row => row.customer === 'demo'),
-    contact:state.contacts.demo ?? {...emptyContact,username:'demo_alex_neformat',city:'Москва'},
+    demo:true,today:dateKey(now),last:dateKey(now + 30 * DAY),masters:state.team.masters,profile:{name,balance:state.balances[client] ?? 0,visits},
+    services:ops.services,offers:ops.offers.filter(item => item.active),wait:wait().filter(row => row.customer === client),
+    contact:state.contacts[client] ?? defaultContact,referral:referral(state,client),botUsername:'',
     bookings:clientBookings.sort((a,b) => b.start-a.start),
   };
+  if (route === '/api/referral/claim' && input) {
+    if (typeof input.code !== 'string' || !inviteCodePattern.test(input.code)) throw new Error('Проверьте код приглашения');
+    const inviter = Object.keys(state.codes).find(id => state.codes[id] === input.code);
+    if (!inviter) throw new Error('Приглашение не найдено');
+    if (inviter === client) throw new Error('Используйте приглашение от друга');
+    if (state.referrals[client]?.inviter === inviter) return referral(state,client);
+    if (state.referrals[client] || clientBookings.some(row => row.status !== 'cancelled')) throw new Error('Приглашение можно принять до первой записи');
+    state.referrals[client] = {inviter,awarded:false};
+    save(state); return referral(state,client);
+  }
   if (route === '/api/profile/contact' && input) {
-    state.contacts.demo = {...(state.contacts.demo ?? emptyContact),username:'demo_alex_neformat',...contact(input)};
-    save(state); return state.contacts.demo;
+    state.contacts[client] = {...(state.contacts[client] ?? defaultContact),...contact(input)};
+    save(state); return state.contacts[client];
   }
   if (route === '/api/crm/settings') return {...ops,access:{role:'owner'} as Access,wait:undefined};
   if (route === '/api/crm/services' && input) {
@@ -78,12 +104,12 @@ function handle(path: string, payload?: object): unknown {
     return params.has('from') || params.has('to') ? report : report.hourly;
   }
   if (route === '/api/wait' && input) {
-    const row = waitRequest(ops,state.team,{id:'demo',name},input,crypto.randomUUID(),now);
+    const row = waitRequest(ops,state.team,{id:client,name},input,crypto.randomUUID(),now);
     log(ops,name,'Добавлена заявка ожидания',row.id); save(state); return row;
   }
   if (route === '/api/crm/wait' && !input) return wait();
   if ((route === '/api/wait/cancel' || route === '/api/crm/wait') && input) {
-    const row = ops.wait.find(item => item.id === input.id && (route === '/api/crm/wait' || item.customer === 'demo'));
+    const row = ops.wait.find(item => item.id === input.id && (route === '/api/crm/wait' || item.customer === client));
     if (!row || !['waiting','offered'].includes(row.state)) throw new Error('Заявка не найдена');
     row.state = 'cancelled'; log(ops,'Демо','Отменена заявка ожидания',row.id); save(state); return row;
   }
@@ -102,12 +128,12 @@ function handle(path: string, payload?: object): unknown {
     for (const visit of state.bookings) {
       if (visit.status === 'completed') balances.set(visit.customer,(balances.get(visit.customer) ?? 0) + visit.earned);
     }
-    balances.set('demo',state.balance);
+    for (const [id,balance] of Object.entries(state.balances)) balances.set(id,balance);
     return crmSummary([
       ...state.bookings.map(row => ({...row,...(state.contacts[row.customer] ?? (row.customer === 'demo' ?
         {...emptyContact,username:'demo_alex_neformat',city:'Москва'} : emptyContact)),balance:balances.get(row.customer) ?? 0})),
       ...sampleHistory(now),
-    ],params.get('branch') ?? '',now);
+    ],params.get('branch') ?? '',now,state.team.masters);
   }
   if (route === '/api/crm/masters' && payload) {
     const master = addMaster(state.team,payload as Record<string,unknown>,crypto.randomUUID());
@@ -138,7 +164,7 @@ function handle(path: string, payload?: object): unknown {
   if ((route === '/api/bookings' || route === '/api/crm/manual') && payload) {
     const input = payload as {master:string; service:string; date:string; start:number; requestId:string; spend:boolean; name?:string;phone?:string;city?:string};
     const manual = route === '/api/crm/manual';
-    const customer = manual ? 'manual-' + input.requestId : 'demo';
+    const customer = manual ? 'manual-' + input.requestId : client;
     const bookingName = manual ? personName(input.name) : name;
     const previous = state.bookings.find(row => row.request_id === input.requestId && row.customer === customer);
     if (previous) {
@@ -153,7 +179,7 @@ function handle(path: string, payload?: object): unknown {
       throw new Error('Это время уже недоступно. Выберите другое');
     }
     const first = !manual && !clientBookings.some(row => row.status !== 'cancelled');
-    const offer = quote(service,master,input.date,manual ? 0 : visits,manual ? 0 : state.balance,first,ops.offers);
+    const offer = quote(service,master,input.date,manual ? 0 : visits,manual ? 0 : state.balances[client] ?? 0,first,ops.offers);
     const promotion = discountOffer(ops.offers,service.id,input.date,first);
     const used = !manual && input.spend ? offer.maxBonus : 0;
     const row: Booking = {
@@ -163,7 +189,7 @@ function handle(path: string, payload?: object): unknown {
       offer_name:promotion && !['first','winter'].includes(promotion.id) ? promotion.name : null,service_name:service.name,attendance:'pending',
       earned:Math.floor((offer.price - used) * offer.rate), status:'confirmed', request_id:input.requestId,
     };
-    state.balance -= used;
+    if (!manual) state.balances[client] = (state.balances[client] ?? 0) - used;
     state.bookings.push(row);
     if (manual) state.contacts[customer] = {...emptyContact,...contact(input)};
     for (const wait of ops.wait) {
@@ -183,14 +209,22 @@ function handle(path: string, payload?: object): unknown {
     const id = cancel ? cancel[1] : input.id;
     const action = cancel ? 'cancelled' : input.action;
     const row = state.bookings.find(item => item.id === id);
-    if (!row || (cancel && row.customer !== 'demo')) throw new Error('Запись не найдена');
+    if (!row || (cancel && row.customer !== client)) throw new Error('Запись не найдена');
     if (row.status === action) return row;
     if (row.status !== 'confirmed' || (cancel && row.start <= now) ||
         (action !== 'cancelled' && row.end > now) || !['completed', 'cancelled','no_show'].includes(action)) {
       throw new Error('Статус записи сейчас нельзя изменить');
     }
     row.status = action;
-    if (row.customer === 'demo') state.balance += action === 'completed' ? row.earned : row.used;
+    if (!row.customer.startsWith('manual-')) {
+      state.balances[row.customer] = (state.balances[row.customer] ?? 0) + (action === 'completed' ? row.earned : row.used);
+    }
+    const reward = state.referrals[row.customer];
+    if (action === 'completed' && reward && !reward.awarded) {
+      reward.awarded = true;
+      state.balances[row.customer] += referralReward.friend;
+      state.balances[reward.inviter] = (state.balances[reward.inviter] ?? 0) + referralReward.inviter;
+    }
     log(ops,cancel ? name : 'Демо-владелец',action === 'cancelled' ? 'Отменена запись' : action === 'no_show' ? 'Отмечена неявка' : 'Завершён визит',row.id);
     save(state);
     return row;

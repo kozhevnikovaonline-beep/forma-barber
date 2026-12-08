@@ -1,4 +1,4 @@
-import { branches, dateKey, DAY, discountOffer, offerAvailable, priceLines, quote, rub, services, tiers, timestamp, type Offer,type Service } from './catalog.js';
+import { branches, dateKey, DAY, discountOffer, inviteCodePattern, offerAvailable, priceLines, quote, referralReward, rub, services, tiers, timestamp, type Offer,type Referral,type Service } from './catalog.js';
 import type { Booking } from './store.js';
 import type { Master, Team } from './schedule.js';
 import type { crmSummary } from './crm-summary.js';
@@ -39,10 +39,12 @@ const crmSections = [
 const visibleCrmSections = () => crmSections.filter(section =>
   !['services','offers','roles','journal'].includes(section.id) || !settings || settings.access.role === 'owner')
   .filter(section => settings?.access.role !== 'master' || !['masters','clients'].includes(section.id));
-const currentCrmSection = () => visibleCrmSections().find(section => '#crm-' + section.id === location.hash) ?? crmSections[0];
+const masterSections = ['masters','schedule','load'];
+const currentCrmSection = () => visibleCrmSections().find(section => '#crm-' + section.id ===
+  (settings?.access.role === 'master' && location.hash === '#crm-masters' ? '#crm-schedule' : location.hash)) ?? crmSections[0];
 type Slot = {start: number; end:number; status: 'past' | 'busy' | 'free'};
 type Bootstrap = {demo:boolean;today:string;last:string;masters:Master[];services:Service[];offers:Offer[];contact:Contact;wait:Wait[];
-  profile:{name:string;balance:number;visits:number};bookings:Booking[]};
+  profile:{name:string;balance:number;visits:number};bookings:Booking[];referral:Referral;botUsername?:string};
 
 const tg = (window as Window & {Telegram?: {WebApp?: Telegram}}).Telegram?.WebApp;
 const insideTelegram = Boolean(tg?.initData);
@@ -174,7 +176,7 @@ const servicePhotos = new Set(['hair','beard','combo','machine']);
 
 function servicePhoto(item:Service,className:string) {
   return servicePhotos.has(item.id) ? '<img class="' + className + '" src="./service-' + item.id +
-    '.webp" alt="" width="800" height="550" loading="lazy" decoding="async">' : '';
+    '.webp' + (item.id === 'hair' || item.id === 'beard' ? '?v=2' : '') + '" alt="" width="800" height="550" loading="lazy" decoding="async">' : '';
 }
 
 function visibleOffers() {
@@ -210,11 +212,11 @@ function home() {
 }
 
 function catalog() {
-  return `<section class="page-head"><span class="eyebrow">ПРАЙС-ЛИСТ</span><h1>Услуги</h1><p>Стоимость зависит от категории мастера</p></section>
+  return `<section class="page-head compact-heading"><span class="eyebrow">ПРАЙС-ЛИСТ</span><h1>Услуги</h1><p>Стоимость зависит от категории мастера</p></section>
     <div class="catalog-grid">${activeServices().map(item => `<article class="panel catalog-card">${servicePhoto(item,'catalog-photo') || '<span class="tile-icon">' + safe(item.mark) + '</span>'}
       <h2>${titleText(item.name)}</h2><p>${copyText(item.description)}</p><small class="muted">${item.minutes} мин</small>
       <dl>${tiers.map((tier, index) => '<div><dt>' + tier + '</dt><dd>' + rub(item.prices[index]) + '</dd></div>').join('')}</dl>
-      <button class="secondary" data-service="${item.id}">Выбрать услугу</button></article>`).join('')}</div>
+      <button class="primary" data-service="${item.id}">Выбрать услугу</button></article>`).join('')}</div>
     ${visibleOffers().map(offer => `<section class="panel promo" id="offer-${offer.id}"><span class="eyebrow">${safe(offerPeriod(offer))}</span>
       <h2>${titleText(offer.name)}</h2><p>${copyText(offer.description)}</p>
       <button class="primary" ${offer.service ? 'data-service="' + offer.service + '"' : 'data-action="start"'}>Выбрать время</button></section>`).join('')}`;
@@ -245,12 +247,40 @@ function visit(item: Booking, admin = false) {
     </div></article>`;
 }
 
+function inviteLink() {
+  const url = new URL(homeUrl,location.href);
+  if (data.botUsername) return new URL('https://t.me/' + data.botUsername + '?startapp=ref_' + data.referral.code).href;
+  if (!data.demo) return '';
+  url.searchParams.set('ref',data.referral.code);
+  return url.href;
+}
+
+function referralCard() {
+  const reward = data.referral;
+  const link = inviteLink();
+  return `<section class="panel referral-card"><span class="eyebrow">Бонусы за рекомендацию</span>
+    <h2>Приведи друга</h2>
+    <div class="referral-rewards"><div><strong>+${referralReward.inviter.toLocaleString('ru')}</strong><small>бонусов вам</small></div>
+    <div><strong>+${referralReward.friend}</strong><small>бонусов другу</small></div></div>
+    <p>Пусть друг откроет приглашение до первой записи. Бонусы начислятся после его первого завершённого визита</p>
+    ${reward.invited ? '<p class="referral-progress">Приглашений принято: ' + reward.invited + ' · Бонусных визитов: ' + reward.rewarded + '</p>' : ''}
+    <label class="invite-link">${link ? 'Ваша ссылка' : 'Ваш код приглашения'}<input readonly id="invite-link" value="${safe(link || reward.code)}"></label>
+    <div class="referral-actions"><button class="primary" data-action="copy-invite">${link ? 'Скопировать ссылку' : 'Скопировать код'}</button>
+    ${staticDemo ? '<a class="secondary" target="_blank" rel="noopener" href="' + safe(link) + '">Открыть как друг</a>' : ''}</div>
+    <span class="referral-copy-status" role="status"></span>
+    ${reward.joined ? '<p class="referral-progress">' + (reward.joined === 'pending' ? 'Вы приняли приглашение · Бонусы после первого визита' :
+      'Бонусы за первый визит по приглашению начислены') + '</p>' : !data.bookings.some(row => row.status !== 'cancelled') ?
+      '<details><summary>Есть приглашение от друга?</summary><form id="referral-claim" class="crm-form"><label>Код приглашения<input name="code" required maxlength="32" autocomplete="off" autocapitalize="off"></label><button class="secondary">Принять приглашение</button></form></details>' : ''}
+    ${staticDemo ? '<small class="muted">В демо приглашение работает в этом браузере</small>' : ''}</section>`;
+}
+
 function profile() {
   const level = data.profile.visits >= 5 ? 'Постоянный · 10%' : data.profile.visits >= 2 ? 'Свой · 7%' : 'Участник · 5%';
-  return `<section class="page-head"><span class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</span><h1>${titleText(data.profile.name)}</h1></section>
+  return `<section class="page-head compact-heading"><span class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</span><h1>${titleText(data.profile.name)}</h1></section>
     <div class="profile-benefits">${offerCards()}
       <section class="panel membership"><span class="eyebrow">Бонусы за визиты</span><h2>${data.profile.balance} бонусов</h2><p>${level} · ${data.profile.visits} завершённых визитов</p>
-      <small>1 бонус = 1 ₽. Оплачивайте бонусами до 30% визита в любом филиале. Кешбэк начисляется после визита на оплаченную сумму.</small></section></div>
+      <small>1 бонус = 1 ₽. Оплачивайте бонусами до 30% визита в любом филиале. Кешбэк начисляется после визита на оплаченную сумму.</small></section>
+      ${referralCard()}</div>
     <details class="panel profile-contacts"><summary>Контакты</summary>
       <form id="client-contact" class="crm-form"><label>Телефон<input name="phone" type="tel" maxlength="30" value="${safe(data.contact.phone)}"></label>
       <label>Город<input name="city" maxlength="80" value="${safe(data.contact.city)}"></label><button class="secondary">Сохранить контакты</button></form></details>
@@ -316,7 +346,7 @@ function booking() {
       '<p>Укажите удобный интервал. Если окно освободится, бот предложит записаться.</p><div class="shift-fields">' +
       '<label>Не раньше<input type="time" name="from" value="10:00" required></label><label>Не позже<input type="time" name="until" value="21:00" required></label></div>' +
       '<button class="secondary">Добавить в лист ожидания</button></form></details>' : ''}</section>`;
-  return `<section class="page-head"><span class="eyebrow">ОНЛАЙН-ЗАПИСЬ</span><h1>${step === 1 ? 'Ваш визит' : 'Дата и время'}</h1>
+  return `<section class="page-head compact-heading"><span class="eyebrow">ОНЛАЙН-ЗАПИСЬ</span><h1>${step === 1 ? 'Ваш визит' : 'Дата и время'}</h1>
     <div class="step-row"><button data-action="edit" ${step === 1 ? 'aria-current="step"' : ''}>Филиал и мастер</button><span>·</span><button data-action="next" ${step === 2 ? 'aria-current="step"' : ''}>Дата и время</button></div></section>
     <div class="booking-grid">${step === 1 ? picker : '<div class="schedule">' + calendar() + timetable + '</div>'}
       <aside class="panel summary"><div class="summary-service"><div><span class="eyebrow">ВАША ЗАПИСЬ</span><h2>${titleText(chosenService.name)}</h2></div>
@@ -382,15 +412,25 @@ function crmContent(section:ReturnType<typeof currentCrmSection>['id']) {
 
 function crmPage() {
   const section = currentCrmSection();
-  const links = visibleCrmSections().map(item => '<a href="#crm-' + item.id + '" ' +
-    (section.id === item.id ? 'aria-current="page"' : '') + '>' + icon(item.icon) + item.label + '</a>').join('');
+  const inMasters = masterSections.includes(section.id);
+  const navLinks = visibleCrmSections().filter(item => item.id !== 'load' &&
+    (item.id !== 'schedule' || settings?.access.role === 'master')).map(item => {
+    const grouped = masterSections.includes(item.id);
+    const active = grouped ? inMasters : section.id === item.id;
+    return '<a href="#crm-' + item.id + '" ' + (active ? 'aria-current="page"' : '') + '>' +
+      icon(grouped ? 'scissors' : item.icon) + (grouped ? 'Мастера' : item.label) + '</a>';
+  }).join('');
+  const tabs = inMasters ? '<nav class="crm-master-tabs" aria-label="Работа мастеров">' +
+    masterSections.map(id => visibleCrmSections().find(item => item.id === id)).filter(item => item !== undefined)
+      .map(item => '<a href="#crm-' + item.id + '" ' + (section.id === item.id ? 'aria-current="page"' : '') + '>' +
+        (item.id === 'masters' ? 'Команда' : item.label) + '</a>').join('') + '</nav>' : '';
   return `<div class="crm-layout">
-    <aside class="crm-sidebar"><nav aria-label="Разделы CRM">${links}</nav>
+    <aside class="crm-sidebar"><nav aria-label="Разделы CRM">${navLinks}</nav>
       ${data.demo ? '<a class="crm-exit" href="' + homeUrl + '">Клиентское приложение</a>' : ''}</aside>
     <div class="crm-workspace"><header class="page-head crm-heading"><span class="eyebrow">НЕФОРМАТ CRM${settings ? ' · ' + roleName[settings.access.role] : ''}</span>
-      <h1 id="crm-heading" tabindex="-1">${section.title}</h1>
+      <h1 id="crm-heading" tabindex="-1">${inMasters ? 'Мастера' : section.title}</h1>
       ${section.id === 'appointments' || section.id === 'schedule' ? '<p>Время указано по Москве.</p>' : ''}</header>
-    ${noticeBanner()}${crmContent(section.id)}</div></div>`;
+    ${tabs}${noticeBanner()}${crmContent(section.id)}</div></div>`;
 }
 
 function noticeBanner() {
@@ -411,6 +451,7 @@ function native() {
 
 function render() {
   const content = crm ? crmPage() : ({home, services:catalog, booking, profile})[screen]();
+  root.classList.toggle('home-screen', !crm && screen === 'home');
   root.innerHTML = header() + '<main id="main" class="main ' + (crm ? 'crm-main' : insideTelegram ? 'telegram' : '') + '">' +
     (crm ? '' : noticeBanner()) +
     content + (staticDemo && !crm ? '<footer class="demo-footer"><a href="?screen=crm">Демо CRM</a></footer>' : '') + '</main>' + (crm ? '' : navigation());
@@ -698,12 +739,32 @@ async function openWait(row:Wait) {
   if (row.start && slots.some(slot => slot.start === row.start && slot.status === 'free')) { selected = row.start; render(); }
 }
 
+async function claimReferral(code:string) {
+  if (!inviteCodePattern.test(code)) throw new Error('Проверьте код приглашения');
+  data.referral = await api<Referral>('/api/referral/claim',{code});
+  notice = 'Приглашение принято. Бонусы начислятся после первого завершённого визита';
+}
+
+async function copyInvite() {
+  const field = root.querySelector<HTMLInputElement>('#invite-link');
+  if (!field) return;
+  try {
+    await navigator.clipboard.writeText(field.value);
+    const status = root.querySelector('.referral-copy-status');
+    if (status) status.textContent = inviteLink() ? 'Ссылка скопирована' : 'Код скопирован';
+  } catch {
+    field.focus();
+    field.select();
+  }
+}
+
 const actions: Record<string, () => void> = {
   start: () => start(),
   location: () => start(),
   edit: () => { step = 1; resetSelection(); render(); },
   next: () => { if (screen === 'booking' && step === 1 && activeServices().length) { step = 2; void loadSlots(); window.scrollTo(0, 0); } },
   confirm: () => void reserve(),
+  'copy-invite': () => void copyInvite(),
   'retry-slots': () => void loadSlots(),
   'crm-refresh': () => void loadCrm(),
   'load-month': () => {
@@ -802,6 +863,12 @@ root.addEventListener('submit', event => {
     crmKey = String(new FormData(form).get('key') ?? '');
     sessionStorage.setItem('forma-crm-key', crmKey);
     void loadCrm();
+  } else if (form.id === 'referral-claim') {
+    if (saving) return;
+    saving = true;
+    void claimReferral(String(new FormData(form).get('code') ?? '').trim().toLowerCase())
+      .catch(error => { notice = message(error); })
+      .finally(() => { saving = false; render(); });
   } else if (['create-master','date-shift','weekly-shift','cycle-shift','manual-booking'].includes(form.id)) void saveCrmForm(form);
   else if (form.dataset.crmEditor || form.id === 'join-wait' || form.id === 'client-contact') void saveExtraForm(form);
 });
@@ -830,6 +897,15 @@ async function init() {
     loadFrom = data.today; loadTo = data.today;
     crmMonth = crmDate.slice(0, 7);
     if (crm) { void loadCrm(); return; }
+    const startParam = new URLSearchParams(tg?.initData).get('start_param') ?? '';
+    const invitation = startParam.startsWith('ref_') ? startParam.slice(4) : query.get('ref');
+    if (invitation) {
+      screen = 'profile';
+      if (!data.referral.joined) {
+        try { await claimReferral(invitation); }
+        catch (error) { notice = message(error); }
+      }
+    }
     const repeat = data.bookings.find(item => item.id === query.get('repeat'));
     const waiting = data.wait.find(item => item.id === query.get('wait'));
     if (waiting && activeServices().some(item => item.id === waiting.service)) void openWait(waiting);

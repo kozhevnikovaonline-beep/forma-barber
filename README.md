@@ -70,6 +70,8 @@ Invoke-RestMethod -Uri "https://api.telegram.org/bot$($env:BOT_TOKEN)/getWebhook
 
 GitHub Actions запускает проверку при push и pull request. [Демо на GitHub Pages](https://kozhevnikovaonline-beep.github.io/forma-barber/) хранит тестовые записи в браузере. Демо CRM открывается по ссылке внизу приложения и показывает записи того же браузера. Само приложение использует сервер Node.js и постоянную базу SQLite.
 
+Для ссылок «Приведи друга» укажите `TELEGRAM_BOT_USERNAME` и включите Main Mini App в BotFather. Другу нужно принять приглашение до первой записи. После завершения его первого визита в CRM вы получите 1 000 бонусов, друг — 500. В демо на Pages кнопка «Открыть как друг» создаёт отдельный профиль в том же браузере.
+
 ### Временная проверка на одном сервере без бота
 
 [GitHub Codespaces](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace) может запустить сервер Node.js и открыть временный HTTPS-адрес. Используйте вымышленные данные. В Codespace с Node.js 24 выполните:
@@ -97,9 +99,9 @@ npm start
 
 ## Фото
 
-- [Jon Tyson, The 51 Club](https://unsplash.com/photos/barber-cutting-hair-in-barbershop-fxrNENe2N4k)
+- [Barney Goodman — интерьер для главной](https://unsplash.com/photos/an-empty-barbershop-interior-with-several-chairs-and-mirrors-AXurvQTtO3Y)
 - [The New York Public Library, винтажный барбершоп](https://unsplash.com/photos/barber-cutting-hair-in-a-vintage-barbershop-0eqUBcAeOtc)
 
-Фото услуг: [Victor Sirbu — стрижка ножницами](https://unsplash.com/photos/a-man-cutting-another-mans-hair-with-a-pair-of-scissors-aBb-9Ho3v3E), [Mr Shave — оформление бороды](https://unsplash.com/photos/barber-trimming-beard-in-salon-4k60yfGy7fU), [John Karlo Mendoza — стрижка в барбершопе](https://unsplash.com/photos/barber-cutting-mans-hair-idzUojjazCg), [Kristina Goncharova — стрижка машинкой](https://unsplash.com/photos/barber-cutting-hair-with-clippers-in-a-salon-pO49qpbotvA).
+Фото услуг: [Chris Knight — мужская стрижка](https://unsplash.com/photos/person-trimming-mans-hair-vI3m5UnZ0aQ), [Mr Shave — оформление бороды](https://unsplash.com/photos/barber-trimming-beard-in-salon-4k60yfGy7fU), [John Karlo Mendoza — стрижка в барбершопе](https://unsplash.com/photos/barber-cutting-mans-hair-idzUojjazCg), [Kristina Goncharova — стрижка машинкой](https://unsplash.com/photos/barber-cutting-hair-with-clippers-in-a-salon-pO49qpbotvA).
 
 [Лицензия Unsplash](https://unsplash.com/license) · [Telegram Mini Apps API](https://core.telegram.org/bots/webapps)

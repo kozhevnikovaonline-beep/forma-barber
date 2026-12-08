@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { dateKey, DAY, discountOffer, quote, timestamp } from './catalog.js';
+import { dateKey, DAY, discountOffer, inviteCodePattern, quote, referralReward, timestamp, type Referral } from './catalog.js';
 import { addMaster, configureShift, demoBusy, enumerateSlots, initialTeam, personName, validDay, type Team } from './schedule.js';
 import type { Identity } from './telegram-auth.js';
 import {contact,initialOperations,log,waitRequest,type Attendance,type Contact,type Operations,type Wait} from './operations.js';
@@ -40,6 +40,10 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS blocked(id TEXT PRIMARY KEY, master TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS schedules(scope TEXT PRIMARY KEY, content TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS operations(scope TEXT PRIMARY KEY, content TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS invite_codes(customer TEXT PRIMARY KEY REFERENCES customers(id), code TEXT NOT NULL UNIQUE, scope TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS referrals(friend TEXT PRIMARY KEY REFERENCES customers(id), inviter TEXT NOT NULL REFERENCES customers(id),
+      awarded INTEGER NOT NULL DEFAULT 0, CHECK(friend<>inviter));
+    CREATE INDEX IF NOT EXISTS referrals_inviter ON referrals(inviter);
   `);
 
   function transaction<T>(work: () => T): T {
@@ -71,6 +75,34 @@ export function openStore(path: string) {
   function profile(id: string) {
     return db.prepare(`SELECT c.name,c.balance,(SELECT count(*) FROM bookings b WHERE b.customer=c.id
       AND b.status='completed') AS visits FROM customers c WHERE c.id=?`).get(id) as { name: string; balance: number; visits: number };
+  }
+
+  function referral(id:string,scope:string):Referral {
+    const existing = db.prepare('SELECT code FROM invite_codes WHERE customer=?').get(id);
+    if (!existing) db.prepare('INSERT INTO invite_codes VALUES (?,?,?) ON CONFLICT(customer) DO NOTHING')
+      .run(id,randomUUID().replaceAll('-',''),scope);
+    const code = db.prepare('SELECT code FROM invite_codes WHERE customer=?').get(id)!.code as string;
+    const totals = db.prepare('SELECT count(*) AS invited,coalesce(sum(awarded),0) AS rewarded FROM referrals WHERE inviter=?')
+      .get(id) as Pick<Referral,'invited'|'rewarded'>;
+    const joined = db.prepare('SELECT awarded FROM referrals WHERE friend=?').get(id);
+    return {code,...totals,joined:joined ? (joined.awarded ? 'awarded' : 'pending') : null};
+  }
+
+  function claimReferral(id:string,code:unknown,scope:string):Referral {
+    if (typeof code !== 'string' || !inviteCodePattern.test(code)) throw new AppError(400,'Проверьте код приглашения');
+    return transaction(() => {
+      const owner = db.prepare('SELECT customer FROM invite_codes WHERE code=? AND scope=?').get(code,scope);
+      if (!owner) throw new AppError(404,'Приглашение не найдено');
+      const inviter = String(owner.customer);
+      if (inviter === id) throw new AppError(409,'Используйте приглашение от друга');
+      const previous = db.prepare('SELECT inviter FROM referrals WHERE friend=?').get(id);
+      if (previous?.inviter === inviter) return referral(id,scope);
+      if (previous || db.prepare("SELECT 1 FROM bookings WHERE customer=? AND status IN ('confirmed','completed','no_show') LIMIT 1").get(id)) {
+        throw new AppError(409,'Приглашение можно принять до первой записи');
+      }
+      db.prepare('INSERT INTO referrals(friend,inviter) VALUES (?,?)').run(id,inviter);
+      return referral(id,scope);
+    });
   }
 
   function customerContact(id:string) {
@@ -289,6 +321,14 @@ export function openStore(path: string) {
       db.prepare('UPDATE bookings SET status=? WHERE id=?').run(action, id);
       db.prepare('UPDATE customers SET balance=balance+? WHERE id=?')
         .run(action === 'completed' ? booking.earned : booking.used, booking.customer);
+      if (action === 'completed') {
+        const reward = db.prepare('UPDATE referrals SET awarded=1 WHERE friend=? AND awarded=0 RETURNING inviter').get(booking.customer);
+        if (reward) {
+          const credit = db.prepare('UPDATE customers SET balance=balance+? WHERE id=?');
+          credit.run(referralReward.inviter,String(reward.inviter));
+          credit.run(referralReward.friend,booking.customer);
+        }
+      }
       if (action === 'completed' && !booking.customer.startsWith('demo-') && !booking.customer.includes(':manual:')) {
         const due = booking.end + 21 * DAY;
         job(id, 'return', due, due + 7 * DAY);
@@ -337,6 +377,6 @@ export function openStore(path: string) {
     return db.prepare('SELECT * FROM bookings WHERE customer=? ORDER BY start DESC').all(id) as Booking[];
   }
 
-  return { db, customer, profile,customerContact,updateContact,firstVisit, slots, calendar, book, manualBooking, crmBooking, moveWindows, move,
+  return { db, customer, profile,referral,claimReferral,customerContact,updateContact,firstVisit, slots, calendar, book, manualBooking, crmBooking, moveWindows, move,
     change,upcoming,team,createMaster,shift,operations,editOperations,attendance,joinWait,currentWait };
 }

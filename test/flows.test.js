@@ -64,6 +64,24 @@ test('Moscow calendar validates dates and excludes elapsed slots', t => {
   assert.equal(slots.at(-1).start, timestamp('2026-12-03', '19:30'));
 });
 
+test('referrals reward both clients once after the first completed visit', t => {
+  const store = database(t);
+  const invite = store.referral(user.id,'');
+  assert.throws(() => store.claimReferral(user.id,invite.code,''),{status:409});
+  assert.throws(() => store.claimReferral(other.id,invite.code,'separate-demo'),{status:404});
+  assert.equal(store.claimReferral(other.id,invite.code,'').joined,'pending');
+  const cancelled = store.book(other,{...input,spend:false},now);
+  store.change(cancelled.id,'cancelled',other.id,now);
+  assert.equal(store.profile(user.id).balance,0);
+  const visit = store.book(other,{...input,requestId:randomUUID(),spend:false},now);
+  store.change(visit.id,'completed',undefined,visit.end);
+  store.change(visit.id,'completed',undefined,visit.end);
+  assert.equal(store.referral(user.id,'').rewarded,1);
+  assert.equal(store.claimReferral(other.id,invite.code,'').joined,'awarded');
+  assert.equal(store.profile(user.id).balance,1000);
+  assert.equal(store.profile(other.id).balance,500 + visit.earned);
+});
+
 test('holiday offers and loyalty tiers are priced server-side', () => {
   const combo = services.find(item => item.id === 'combo');
   const lead = masters.find(item => item.tier === 1);
