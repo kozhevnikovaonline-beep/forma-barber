@@ -9,7 +9,8 @@ const hash = createHash('sha256').update(style);
 for (const source of sources) hash.update(source);
 const revision = '?v=' + hash.digest('hex').slice(0,12);
 await Promise.all([
-  ...['style.css','hero.jpg','winter.jpg'].map(file => copyFile('public/' + file, 'pages-dist/' + file)),
+  ...['style.css','hero.jpg','winter.jpg','service-hair.webp','service-beard.webp','service-combo.webp','service-machine.webp']
+    .map(file => copyFile('public/' + file, 'pages-dist/' + file)),
   ...modules.map((file,index) => writeFile('pages-dist/' + file,sources[index].replace(/(['"])(\.\/[a-z-]+\.js)\1/g,
     (_,quote,path) => quote + path + revision + quote))),
 ]);

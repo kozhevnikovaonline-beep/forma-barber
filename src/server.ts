@@ -66,13 +66,15 @@ function identity(req: IncomingMessage, res: ServerResponse): Identity {
   return {id: (sharedDemo ? 'demo-network:' : 'demo-') + id, name: 'Александр'};
 }
 
-const types: Record<string, string> = {'.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.jpg':'image/jpeg'};
+const types: Record<string, string> = {'.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.jpg':'image/jpeg', '.webp':'image/webp'};
 const publicFiles = new Map([
   ['/', 'public/index.html'], ['/crm', 'public/index.html'], ['/style.css', 'public/style.css'],
   ['/client.js', 'dist/client.js'], ['/catalog.js', 'dist/catalog.js'],
   ['/schedule.js', 'dist/schedule.js'], ['/crm-view.js', 'dist/crm-view.js'], ['/crm-summary.js', 'dist/crm-summary.js'],
   ['/operations.js', 'dist/operations.js'], ['/crm-operations.js', 'dist/crm-operations.js'],
   ['/hero.jpg', 'public/hero.jpg'], ['/winter.jpg', 'public/winter.jpg'],
+  ['/service-hair.webp', 'public/service-hair.webp'], ['/service-beard.webp', 'public/service-beard.webp'],
+  ['/service-combo.webp', 'public/service-combo.webp'], ['/service-machine.webp', 'public/service-machine.webp'],
 ]);
 
 const server = createServer(async (req, res) => {

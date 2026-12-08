@@ -79,6 +79,10 @@ p {line-height:1.55}
 .service-card {border:1px solid var(--line);border-radius:16px;background:var(--panel);text-align:left;display:flex;align-items:center;gap:12px;padding:15px;min-height:85px}
 .service-card:hover,.club-card:hover,.winter-card:hover {border-color:var(--gold)}
 .service-card strong {display:block}
+.service-thumb,.summary-photo,.catalog-photo {display:block;object-fit:cover;filter:saturate(.85);background:var(--raised)}
+.service-thumb {width:88px;height:65px;flex:none;border-radius:9px}
+.summary-service {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.summary-photo {width:78px;height:56px;flex:none;border-radius:9px}
 .service-price {text-align:right;margin-left:auto;white-space:nowrap}
 .service-price b {color:var(--gold)}
 .nav {
@@ -94,6 +98,7 @@ p {line-height:1.55}
 .page-head p,.muted,.summary p,.times p,.catalog-card p,.visit p {color:var(--muted)}
 .panel,.visit {border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:clamp(16px,3vw,25px)}
 .catalog-card {display:grid;align-content:start;gap:10px}
+.catalog-photo {width:100%;height:auto;aspect-ratio:16/9;border-radius:12px}
 .catalog-card dl {margin:3px 0}
 .catalog-card dl div,.total {display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .catalog-card dd {margin:0;font-weight:800;color:var(--gold)}
@@ -230,6 +235,7 @@ input[type=checkbox] {accent-color:var(--gold);width:20px;height:20px}
   .catalog-grid {grid-template-columns:1fr}
   .visit {align-items:start;flex-direction:column}
   .service-card small {font-size:.78rem}
+  .service-thumb {width:60px;height:57px}
   .service-card .tile-icon {width:32px;height:36px}
 }
 @media (prefers-reduced-motion:no-preference) {

@@ -91,11 +91,10 @@ export function loadTable(report:ReturnType<typeof periodLoad>) {
   return report.rows.length ? `<div class="crm-stack"><section class="crm-metrics" aria-label="Итого за период">
     <div class="panel"><span>Дней в периоде</span><strong>${report.days}</strong></div>
     <div class="panel"><span>Занято по записям</span><strong>${duration(report.booked)}</strong></div>
-    <div class="panel"><span>По рабочему графику</span><strong>${duration(report.scheduled)}</strong></div>
     </section>` + report.rows.map((row,index) => `<section class="panel"><h2>${escapeHtml(row.name)}</h2>
-    <p class="muted">Занято ${duration(row.booked)} · по графику ${duration(row.scheduled)}</p>
+    <p class="muted">Занято ${duration(row.booked)}</p>
     ${report.hourly[index]?.values.length ? '<div class="load-hours">' + report.hourly[index].values.map(hour => `<div><span>${String(hour.hour).padStart(2,'0')}:00</span>
       <meter min="0" max="${Math.max(hour.scheduled,hour.booked,1)}" value="${hour.booked}" aria-label="Минут занято в ${hour.hour}:00"></meter>
-      <small>${hour.booked} / ${hour.scheduled} мин</small></div>`).join('') + '</div>' : ''}</section>`).join('') + '</div>' :
+      <small>${hour.booked} мин</small></div>`).join('') + '</div>' : ''}</section>`).join('') + '</div>' :
     '<div class="panel empty">Нет мастеров по этому фильтру.</div>';
 }

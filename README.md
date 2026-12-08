@@ -100,4 +100,6 @@ npm start
 - [Jon Tyson, The 51 Club](https://unsplash.com/photos/barber-cutting-hair-in-barbershop-fxrNENe2N4k)
 - [The New York Public Library, винтажный барбершоп](https://unsplash.com/photos/barber-cutting-hair-in-a-vintage-barbershop-0eqUBcAeOtc)
 
+Фото услуг: [Victor Sirbu — стрижка ножницами](https://unsplash.com/photos/a-man-cutting-another-mans-hair-with-a-pair-of-scissors-aBb-9Ho3v3E), [Mr Shave — оформление бороды](https://unsplash.com/photos/barber-trimming-beard-in-salon-4k60yfGy7fU), [John Karlo Mendoza — стрижка в барбершопе](https://unsplash.com/photos/barber-cutting-mans-hair-idzUojjazCg), [Kristina Goncharova — стрижка машинкой](https://unsplash.com/photos/barber-cutting-hair-with-clippers-in-a-salon-pO49qpbotvA).
+
 [Лицензия Unsplash](https://unsplash.com/license) · [Telegram Mini Apps API](https://core.telegram.org/bots/webapps)

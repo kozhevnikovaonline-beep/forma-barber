@@ -105,6 +105,14 @@ const icons: Record<string, string> = {
 };
 const icon = (name: string) => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>';
 const safe = (value: string) => value.replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char] ?? char));
+const trimPeriod = (value:string) => value.replace(/([^\.])\.$/, '$1');
+const titleText = (value:string) => safe(trimPeriod(value.trimEnd()));
+const sentences = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ru',{granularity:'sentence'}) : undefined;
+const copyText = (value:string) => {
+  const text = value.trimEnd();
+  const single = sentences ? Array.from(sentences.segment(text)).length === 1 : !/[.!?]\s+\S/.test(text);
+  return safe(single ? trimPeriod(text) : text);
+};
 const formatter = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('ru-RU', {...options, timeZone: 'Europe/Moscow'});
 const clock = formatter({hour:'2-digit',minute:'2-digit'});
 const fullDate = formatter({day:'numeric',month:'long',weekday:'short'});
@@ -156,9 +164,17 @@ function header() {
 }
 
 function serviceCard(item: typeof services[number]) {
-  return '<button class="service-card" data-service="' + item.id + '"><span class="tile-icon">' +
-    (item.id === 'hair' ? icon('scissors') : item.mark) + '</span><span><strong>' + safe(item.name) + '</strong><small>' + safe(item.description) + '</small></span>' +
+  return '<button class="service-card" data-service="' + item.id + '">' +
+    (servicePhoto(item,'service-thumb') || '<span class="tile-icon">' + safe(item.mark) + '</span>') +
+    '<span><strong>' + titleText(item.name) + '</strong><small>' + copyText(item.description) + '</small></span>' +
     '<span class="service-price"><b>от ' + rub(item.prices[0]) + '</b><small>' + item.minutes + ' мин</small></span></button>';
+}
+
+const servicePhotos = new Set(['hair','beard','combo','machine']);
+
+function servicePhoto(item:Service,className:string) {
+  return servicePhotos.has(item.id) ? '<img class="' + className + '" src="./service-' + item.id +
+    '.webp" alt="" width="800" height="550" loading="lazy" decoding="async">' : '';
 }
 
 function visibleOffers() {
@@ -173,14 +189,14 @@ const offerPeriod = (offer:Offer) => offer.annual ? '15 ДЕКАБРЯ — 10 Я
 
 function offerCards() {
   return visibleOffers().map(offer => `<button class="winter-card ${offer.first ? 'first-offer' : ''}" data-offer="${offer.id}"><span>
-    <span class="eyebrow">${safe(offerPeriod(offer))}</span><strong>${safe(offer.name)}</strong><small>${safe(offer.description)}</small></span>${icon('right')}</button>`).join('');
+    <span class="eyebrow">${safe(offerPeriod(offer))}</span><strong>${titleText(offer.name)}</strong><small>${copyText(offer.description)}</small></span>${icon('right')}</button>`).join('');
 }
 
 function home() {
   return `<section class="hero">
     <div class="hero-inner"><span class="eyebrow hero-label"><i></i> МОСКВА · БАРБЕРШОП</span>
-      <h1>СТРИЖКА<br>С <em>ХАРАКТЕРОМ.</em></h1>
-      <p>Мужские стрижки, борода и уход.<br>Два филиала в центре Москвы.</p>
+      <h1>СТРИЖКА<br>С <em>ХАРАКТЕРОМ</em></h1>
+      <p>Мужские стрижки, борода и уход<br>Два филиала в центре Москвы</p>
       <button class="primary" data-action="start">${icon('calendar')} Записаться на стрижку</button>
     </div>
     <span class="hero-caption">НЕФОРМАТ · БАРБЕРШОП</span>
@@ -194,13 +210,13 @@ function home() {
 }
 
 function catalog() {
-  return `<section class="page-head"><span class="eyebrow">ПРАЙС-ЛИСТ</span><h1>Услуги</h1><p>Стоимость зависит от категории мастера.</p></section>
-    <div class="catalog-grid">${activeServices().map(item => `<article class="panel catalog-card"><span class="tile-icon">${item.mark}</span>
-      <h2>${safe(item.name)}</h2><p>${safe(item.description)}</p><small class="muted">${item.minutes} мин</small>
+  return `<section class="page-head"><span class="eyebrow">ПРАЙС-ЛИСТ</span><h1>Услуги</h1><p>Стоимость зависит от категории мастера</p></section>
+    <div class="catalog-grid">${activeServices().map(item => `<article class="panel catalog-card">${servicePhoto(item,'catalog-photo') || '<span class="tile-icon">' + safe(item.mark) + '</span>'}
+      <h2>${titleText(item.name)}</h2><p>${copyText(item.description)}</p><small class="muted">${item.minutes} мин</small>
       <dl>${tiers.map((tier, index) => '<div><dt>' + tier + '</dt><dd>' + rub(item.prices[index]) + '</dd></div>').join('')}</dl>
       <button class="secondary" data-service="${item.id}">Выбрать услугу</button></article>`).join('')}</div>
     ${visibleOffers().map(offer => `<section class="panel promo" id="offer-${offer.id}"><span class="eyebrow">${safe(offerPeriod(offer))}</span>
-      <h2>${safe(offer.name)}</h2><p>${safe(offer.description)}</p>
+      <h2>${titleText(offer.name)}</h2><p>${copyText(offer.description)}</p>
       <button class="primary" ${offer.service ? 'data-service="' + offer.service + '"' : 'data-action="start"'}>Выбрать время</button></section>`).join('')}`;
 }
 
@@ -219,7 +235,7 @@ function visit(item: Booking, admin = false) {
     (admin && item.start > Date.now() ? '<button class="secondary" data-move="' + item.id + '">Перенести</button>' : '') +
     (admin || item.start > Date.now() ? '<button class="text-button" data-cancel="' + item.id + '">Отменить</button>' : '') : '';
   return `<article class="visit"><div><span class="eyebrow">${fullDate.format(item.start)} · ${clock.format(item.start)} МСК</span>
-    <h3>${safe(item.service_name ?? svc?.name ?? 'Визит')}</h3><p>${safe(employee?.name ?? '')} · ${branchName(item.branch)}${admin ? ' · ' + safe(item.name) : ''} · до ${clock.format(item.end)}</p>
+    <h3>${admin ? safe(item.service_name ?? svc?.name ?? 'Визит') : titleText(item.service_name ?? svc?.name ?? 'Визит')}</h3><p>${safe(employee?.name ?? '')} · ${branchName(item.branch)}${admin ? ' · ' + safe(item.name) : ''} · до ${clock.format(item.end)}</p>
     <small>${stateLabel[item.status]}${item.status === 'completed' ? ' · начислено ' + item.earned + ' бонусов' : ''}</small>
     ${item.status === 'confirmed' ? '<span class="crm-badge">' + attendanceLabel[item.attendance ?? 'pending'] + '</span>' : ''}
     ${priceBreakdown(item, item.status === 'confirmed' ? 'К оплате в барбершопе' : 'Итог по записи')}</div>
@@ -231,7 +247,7 @@ function visit(item: Booking, admin = false) {
 
 function profile() {
   const level = data.profile.visits >= 5 ? 'Постоянный · 10%' : data.profile.visits >= 2 ? 'Свой · 7%' : 'Участник · 5%';
-  return `<section class="page-head"><span class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</span><h1>${safe(data.profile.name)}</h1></section>
+  return `<section class="page-head"><span class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</span><h1>${titleText(data.profile.name)}</h1></section>
     <div class="profile-benefits">${offerCards()}
       <section class="panel membership"><span class="eyebrow">Бонусы за визиты</span><h2>${data.profile.balance} бонусов</h2><p>${level} · ${data.profile.visits} завершённых визитов</p>
       <small>1 бонус = 1 ₽. Оплачивайте бонусами до 30% визита в любом филиале. Кешбэк начисляется после визита на оплаченную сумму.</small></section></div>
@@ -244,7 +260,7 @@ function profile() {
         (row.start ? '<button class="secondary" data-wait-book="' + row.id + '">Посмотреть окно</button>' : '<small>Ожидаем свободное время</small>') +
         '<button class="text-button" data-wait-cancel="' + row.id + '">Убрать из ожидания</button></div>').join('') + '</section>' : ''}
     <section class="popular"><div class="section-head"><h2>Мои записи</h2><button class="text-button" data-action="start">Новая запись</button></div>
-      ${data.bookings.length ? data.bookings.map(item => visit(item)).join('') : '<div class="panel empty">Здесь появятся предстоящие визиты и история записей.</div>'}</section>`;
+      ${data.bookings.length ? data.bookings.map(item => visit(item)).join('') : '<div class="panel empty">Здесь появятся предстоящие визиты и история записей</div>'}</section>`;
 }
 
 function calendar(admin = false) {
@@ -267,7 +283,7 @@ function calendar(admin = false) {
     <button class="square" aria-label="Предыдущий месяц" data-month="${previous}" ${!admin && month <= data.today.slice(0, 7) ? 'disabled' : ''}>${icon('left')}</button>
     <button class="square" aria-label="Следующий месяц" data-month="${next}" ${!admin && month >= data.last.slice(0, 7) ? 'disabled' : ''}>${icon('right')}</button></div></div>
     <div class="days">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(item => '<small>' + item + '</small>').join('')}${days.join('')}</div>
-    ${!admin ? '<small class="muted">Заштрихованные дни без свободных окон для этой услуги.</small>' : ''}</section>`;
+    ${!admin ? '<small class="muted">Заштрихованные дни без свободных окон для этой услуги</small>' : ''}</section>`;
 }
 
 function booking() {
@@ -276,14 +292,14 @@ function booking() {
     <button class="primary" data-screen="profile">Мои записи</button></section>`;
   const first = !data.bookings.some(item => item.status !== 'cancelled');
   const chosenService = pickedService();
-  if (!chosenService) return '<div class="panel empty">Активных услуг пока нет.</div>';
+  if (!chosenService) return '<div class="panel empty">Активных услуг пока нет</div>';
   const offer = quote(chosenService,pickedMaster(),date,data.profile.visits,data.profile.balance,first,data.offers);
   const promotion = discountOffer(data.offers,chosenService.id,date,first);
   const used = spend ? offer.maxBonus : 0;
   const due = offer.price - used;
   const picker = `<section class="panel picker"><h2>Филиал и мастер</h2>
     <label>Филиал<select id="branch">${branches.map(item => '<option value="' + item.id + '" ' + (branch === item.id ? 'selected' : '') + '>' + item.address + '</option>').join('')}</select></label>
-    <label>Услуга<select id="service">${activeServices().map(item => '<option value="' + item.id + '" ' + (service === item.id ? 'selected' : '') + '>' + safe(item.name) + '</option>').join('')}</select></label>
+    <label>Услуга<select id="service">${activeServices().map(item => '<option value="' + item.id + '" ' + (service === item.id ? 'selected' : '') + '>' + titleText(item.name) + '</option>').join('')}</select></label>
     <fieldset><legend>Мастер</legend>${data.masters.filter(item => item.branch === branch).map(item =>
       `<button class="choice" aria-pressed="${item.id === master}" data-master="${item.id}"><span><strong>${safe(item.name)}</strong><small>${tiers[item.tier]}</small></span><b>${rub(chosenService.prices[item.tier])}</b></button>`).join('')}</fieldset></section>`;
   const freeSlots = slots.filter(slot => slot.status === 'free');
@@ -303,7 +319,8 @@ function booking() {
   return `<section class="page-head"><span class="eyebrow">ОНЛАЙН-ЗАПИСЬ</span><h1>${step === 1 ? 'Ваш визит' : 'Дата и время'}</h1>
     <div class="step-row"><button data-action="edit" ${step === 1 ? 'aria-current="step"' : ''}>Филиал и мастер</button><span>·</span><button data-action="next" ${step === 2 ? 'aria-current="step"' : ''}>Дата и время</button></div></section>
     <div class="booking-grid">${step === 1 ? picker : '<div class="schedule">' + calendar() + timetable + '</div>'}
-      <aside class="panel summary"><span class="eyebrow">ВАША ЗАПИСЬ</span><h2>${safe(chosenService.name)}</h2>
+      <aside class="panel summary"><div class="summary-service"><div><span class="eyebrow">ВАША ЗАПИСЬ</span><h2>${titleText(chosenService.name)}</h2></div>
+      ${servicePhoto(chosenService,'summary-photo')}</div>
       <p>${safe(pickedMaster().name)} · ${branchName(branch)}</p><p>${chosenService.minutes} мин${selected ? ' · ' + fullDate.format(selected) + ', ' + clock.format(selected) : ''}</p>
       ${step === 1 ? '<div class="total"><span>Полная стоимость</span><strong>' + rub(offer.listPrice) + '</strong></div>' :
         priceBreakdown({list_price:offer.listPrice,discount:offer.discount,first_discount:Number(promotion?.first === true),
@@ -377,7 +394,7 @@ function crmPage() {
 }
 
 function noticeBanner() {
-  return notice ? '<div class="notice" role="status">' + safe(notice) +
+  return notice ? '<div class="notice" role="status">' + (crm ? safe(notice) : copyText(notice)) +
     '<button data-action="dismiss" aria-label="Закрыть сообщение">×</button></div>' : '';
 }
 
