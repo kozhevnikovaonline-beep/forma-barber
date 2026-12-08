@@ -37,7 +37,7 @@ p {line-height:1.55}
 .main {max-width:1232px;margin:auto;padding:0 26px calc(104px + max(env(safe-area-inset-bottom),var(--tg-bottom)))}
 .hero {
   position:relative;min-height:100svh;overflow:hidden;display:grid;
-  padding:calc(86px + max(env(safe-area-inset-top),var(--tg-top))) 0 calc(78px + max(env(safe-area-inset-bottom),var(--tg-bottom)));
+  padding:calc(86px + max(env(safe-area-inset-top),var(--tg-top))) 0 calc(101px + max(env(safe-area-inset-bottom),var(--tg-bottom)));
   background:#27221b url('./hero-interior.webp') 60% center / cover no-repeat;isolation:isolate;
 }
 .home-screen {position:relative}
