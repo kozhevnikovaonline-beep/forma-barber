@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { dateKey, DAY, discountOffer, inviteCodePattern, quote, referralReward, timestamp, type Referral } from './catalog.js';
-import { addMaster, configureShift, demoBusy, enumerateSlots, initialTeam, isOnlineSlot, personName, validDay, type Team } from './schedule.js';
+import { addMaster, configureShift, demoBusy, enumerateSlots, initialTeam, personName, validDay, type Team } from './schedule.js';
 import type { Identity } from './telegram-auth.js';
 import {contact,initialOperations,log,waitRequest,type Attendance,type Contact,type Operations,type Wait} from './operations.js';
 
@@ -207,7 +207,7 @@ export function openStore(path: string) {
     const configuration = team(scope);
     const state = operations(scope);
     return Array.from({length:31},(_, index) => dateKey(now + index * DAY)).filter(day =>
-      !slots(master,service,day,now,scope,configuration,undefined,state).some(slot => slot.status === 'free' && isOnlineSlot(slot)));
+      !slots(master,service,day,now,scope,configuration,undefined,state).some(slot => slot.status === 'free'));
   }
 
   function job(booking: string, kind: string, due: number, expires: number) {
@@ -238,8 +238,7 @@ export function openStore(path: string) {
       }
       const { master, service } = selection(input.master,input.service,configuration,state);
       validateDate(date, now);
-      if ((!manual && !isOnlineSlot({start})) ||
-          !slots(master.id, service.id, date, now, scope, configuration,undefined,state).some(slot => slot.start === start && slot.status === 'free')) {
+      if (!slots(master.id, service.id, date, now, scope, configuration,undefined,state).some(slot => slot.start === start && slot.status === 'free')) {
         throw new AppError(409, 'Это время уже недоступно. Выберите другое');
       }
       if (manual) { customer(identity); updateContact(identity.id,input); }
@@ -354,7 +353,7 @@ export function openStore(path: string) {
   function availableWait(scope:string,state:Operations,row:Wait,now:number) {
     if (row.date < dateKey(now) || !state.services.some(item => item.id === row.service && item.active !== false)) return undefined;
     return slots(row.master,row.service,row.date,now,scope,team(scope),undefined,state).find(item =>
-      item.status === 'free' && isOnlineSlot(item) && item.start >= timestamp(row.date,row.from) && item.end <= timestamp(row.date,row.until));
+      item.status === 'free' && item.start >= timestamp(row.date,row.from) && item.end <= timestamp(row.date,row.until));
   }
 
   function joinWait(identity:Identity,input:Record<string,unknown>,scope:string,now=Date.now()) {

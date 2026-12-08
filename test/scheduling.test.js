@@ -20,8 +20,9 @@ test('SQLite CRM and booking share shifts, breaks, visit durations and manual re
   assert.deepEqual(store.slots(master,'hair',date,now,scope),[]);
   store.shift(form(master,date,{shift}),scope,now);
   const slots = (service) => store.slots(master,service,date,now,scope);
-  assert.equal(slots('hair').find(item => item.start === timestamp(date,'10:15')).status,'busy');
-  assert.equal(slots('beard').find(item => item.start === timestamp(date,'10:15')).status,'free');
+  assert.equal(slots('hair').find(item => item.start === timestamp(date,'10:30')).status,'busy');
+  assert.equal(slots('beard').find(item => item.start === timestamp(date,'10:30')).status,'busy');
+  assert.equal(slots('machine').find(item => item.start === timestamp(date,'10:30')).status,'free');
   assert.equal(slots('combo').find(item => item.start === timestamp(date,'11:30')).status,'free');
   assert.equal(slots('combo').some(item => item.start === timestamp(date,'11:45')),false);
   const manual = store.manualBooking({name:'Роман Чернов',master,date,service:'beard',start:timestamp(date,'10:00'),requestId:randomUUID()},scope,now);
@@ -38,7 +39,7 @@ test('SQLite CRM and booking share shifts, breaks, visit durations and manual re
   assert.ok(store.calendar(master,'hair',now,scope).includes(date));
 });
 
-test('online starts use half hours while CRM can fill a quarter-hour opening', t => {
+test('online booking, manual booking and moves use the same half-hour starts', t => {
   const store = openStore(':memory:');
   t.after(() => store.db.close());
   const date = '2026-12-08';
@@ -51,8 +52,11 @@ test('online starts use half hours while CRM can fill a quarter-hour opening', t
   const visit = {master,date,service:'hair',start,spend:false,requestId:randomUUID()};
   assert.ok(store.calendar(master,'hair',now).includes(date));
   assert.throws(() => store.book(user,visit,now),{status:409});
-  assert.equal(store.manualBooking({...visit,name:'Глеб Макаров'},'',now).start,start);
-  assert.ok(store.slots(master,'beard',date,now).every(slot => slot.status !== 'free'));
+  assert.throws(() => store.manualBooking({...visit,name:'Глеб Макаров'},'',now),{status:409});
+  const booking = store.manualBooking({...visit,service:'beard',start:timestamp(date,'10:30'),name:'Глеб Макаров'},'',now);
+  assert.equal(booking.end,timestamp(date,'11:15'));
+  assert.throws(() => store.move({id:booking.id,date,start},'',now),{status:409});
+  assert.deepEqual(store.moveWindows(booking.id,date,'',now).map(row => row.start),[booking.start]);
 });
 
 test('cycle 2/2 and an override drive the same customer calendar', t => {
@@ -115,10 +119,12 @@ test('Pages demo shares CRM mutations with the client without leaking manually b
   const endpoint = '/api/slots?' + new URLSearchParams({master,service:'hair',date});
   const crmEndpoint = endpoint.replace('/api/slots','/api/crm/manual-slots');
   assert.ok((await demoApi(endpoint)).every(row => row.start % (30 * 60_000) === 0));
-  assert.ok((await demoApi(crmEndpoint)).some(row => row.start % (30 * 60_000) !== 0));
+  assert.deepEqual(await demoApi(crmEndpoint),await demoApi(endpoint));
   const start = timestamp(date,'10:00');
   assert.equal((await demoApi(endpoint)).find(row => row.start === start).status,'free');
   const booking = await demoApi('/api/crm/manual',{master,service:'hair',date,start,requestId:randomUUID(),name:'Глеб Макаров'});
+  const moveEndpoint = '/api/crm/move-slots?' + new URLSearchParams({id:booking.id,date});
+  assert.ok((await demoApi(moveEndpoint)).every(row => row.start % (30 * 60_000) === 0));
   assert.equal((await demoApi(endpoint)).find(row => row.start === start).status,'busy');
   assert.ok((await demoApi('/api/crm/bookings?date=' + date)).some(row => row.id === booking.id));
   assert.ok(!(await demoApi('/api/bootstrap')).bookings.some(row => row.id === booking.id));

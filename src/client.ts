@@ -179,7 +179,8 @@ const servicePhotos = new Set(['hair','beard','combo','machine']);
 
 function servicePhoto(item:Service,className:string) {
   return servicePhotos.has(item.id) ? '<img class="' + className + '" src="./service-' + item.id +
-    '.webp' + (item.id === 'hair' ? '?v=3' : item.id === 'beard' ? '?v=2' : '') + '" alt="" width="800" height="550" loading="lazy" decoding="async">' : '';
+    '.webp' + (item.id === 'hair' ? '?v=4' : item.id === 'beard' ? '?v=2' : '') + '" alt="" width="800" height="' +
+    (item.id === 'hair' ? '450' : '550') + '" loading="lazy" decoding="async">' : '';
 }
 
 const masterPhotos = new Set(['anton','ilya','mark','denis']);
@@ -341,7 +342,7 @@ function booking() {
   const promotion = discountOffer(data.offers,chosenService.id,date,first);
   const used = spend ? offer.maxBonus : 0;
   const due = offer.price - used;
-  const picker = `<section class="panel picker"><h2>Филиал и мастер</h2>
+  const picker = `<section class="panel picker">
     <label>Филиал<select id="branch">${branches.map(item => '<option value="' + item.id + '" ' + (branch === item.id ? 'selected' : '') + '>' + item.address + '</option>').join('')}</select></label>
     <label>Услуга<select id="service">${activeServices().map(item => '<option value="' + item.id + '" ' + (service === item.id ? 'selected' : '') + '>' + titleText(item.name) + '</option>').join('')}</select></label>
     <fieldset><legend>Мастер</legend>${data.masters.filter(item => item.branch === branch).map(item =>

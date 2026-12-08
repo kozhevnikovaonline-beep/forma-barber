@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, mkdir } from 'node:fs/promises';
 import { dirname, extname, resolve } from 'node:path';
 import { branches, dateKey, DAY, tiers, timestamp } from './catalog.js';
-import { isOnlineSlot, ScheduleError, validDay, type Team } from './schedule.js';
+import { ScheduleError, validDay, type Team } from './schedule.js';
 import {allows,demoOccupancyForPeriod,editOffer,editRole,editService,loadPeriod,log,periodLoad,type Access,type Attendance,type Contact} from './operations.js';
 import { crmSummary, sampleHistory } from './crm-summary.js';
 import { verifyInitData, equal, type Identity } from './telegram-auth.js';
@@ -138,7 +138,7 @@ const server = createServer(async (req, res) => {
       }
       if (method === 'GET' && route === '/api/slots') {
         const fields = url.searchParams;
-        return json(res, store.slots(fields.get('master'), fields.get('service'), fields.get('date'),now,scope).filter(isOnlineSlot));
+        return json(res, store.slots(fields.get('master'), fields.get('service'), fields.get('date'),now,scope));
       }
       if (method === 'GET' && route === '/api/calendar') {
         return json(res, store.calendar(url.searchParams.get('master'),url.searchParams.get('service'),now,scope));

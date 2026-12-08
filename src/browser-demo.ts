@@ -1,5 +1,5 @@
 import { dateKey, DAY, discountOffer, inviteCodePattern, quote, referralReward, timestamp, type Referral } from './catalog.js';
-import { addMaster, configureShift, demoBusy, enumerateSlots, initialTeam, isOnlineSlot, personName, type Team } from './schedule.js';
+import { addMaster, configureShift, demoBusy, enumerateSlots, initialTeam, personName, type Team } from './schedule.js';
 import { crmSummary, sampleHistory } from './crm-summary.js';
 import type { Booking } from './store.js';
 import {contact,demoOccupancyForPeriod,editOffer,editRole,editService,emptyContact,initialOperations,loadPeriod,log,periodLoad,waitRequest,type Access,type Contact,type Operations} from './operations.js';
@@ -57,7 +57,7 @@ function handle(path: string, payload?: object): unknown {
   const input = payload as Record<string,unknown> | undefined;
   const wait = () => ops.wait.filter(row => row.date >= dateKey(now)).map(row => {
     const start = ['waiting','offered'].includes(row.state) && ops.services.some(item => item.id === row.service && item.active !== false) ?
-      availability(state,row.master,row.service,row.date,now).find(slot => slot.status === 'free' && isOnlineSlot(slot) &&
+      availability(state,row.master,row.service,row.date,now).find(slot => slot.status === 'free' &&
         slot.start >= timestamp(row.date,row.from) && slot.end <= timestamp(row.date,row.until))?.start : undefined;
     return {...row,start};
   });
@@ -123,11 +123,10 @@ function handle(path: string, payload?: object): unknown {
     log(ops,name,input.action === 'confirmed' ? 'Клиент подтвердил визит' : 'Клиент запросил перенос',row.id); save(state); return row;
   }
   if (route === '/api/slots' || route === '/api/crm/manual-slots') {
-    const windows = availability(state,params.get('master') ?? '',params.get('service') ?? '',params.get('date') ?? '',now);
-    return route === '/api/slots' ? windows.filter(isOnlineSlot) : windows;
+    return availability(state,params.get('master') ?? '',params.get('service') ?? '',params.get('date') ?? '',now);
   }
   if (route === '/api/calendar') return Array.from({length:31},(_,index) => dateKey(now + index * DAY)).filter(day =>
-    !availability(state,params.get('master') ?? '',params.get('service') ?? '',day,now).some(slot => slot.status === 'free' && isOnlineSlot(slot)));
+    !availability(state,params.get('master') ?? '',params.get('service') ?? '',day,now).some(slot => slot.status === 'free'));
   if (route === '/api/crm/team') return state.team;
   if (route === '/api/crm/summary') {
     const balances = new Map<string,number>();
@@ -181,7 +180,7 @@ function handle(path: string, payload?: object): unknown {
     }
     const master = state.team.masters.find(entry => entry.id === input.master);
     const service = ops.services.find(entry => entry.id === input.service && entry.active !== false);
-    if (!master || !service || (!manual && !isOnlineSlot(input)) ||
+    if (!master || !service ||
         !availability(state, master.id, service.id, input.date, now).some(slot => slot.start === input.start && slot.status === 'free')) {
       throw new Error('Это время уже недоступно. Выберите другое');
     }

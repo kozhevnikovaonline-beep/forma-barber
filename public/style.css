@@ -74,7 +74,7 @@ p {line-height:1.55}
 .club-copy small,.club-value small,.winter-card small,.service-card small,.choice small {display:block;color:var(--muted);margin-top:4px}
 .club-value {margin-left:auto;text-align:right;color:var(--gold);font-weight:800;font-size:1.55rem;line-height:1}
 .club-value small {font-weight:600;font-size:.78rem}
-.winter-card,.panel.promo,.panel.referral-card,.choice[aria-pressed=true] {border-color:var(--gold);background:#322a1b}
+.winter-card,.panel.promo,.panel.referral-card,.panel.summary,.choice[aria-pressed=true] {border-color:var(--gold);background:#322a1b}
 .winter-card.first-offer {border-color:#f3d28b;color:var(--ink);background:linear-gradient(110deg,#f5d991,var(--gold) 60%,#cf9f4f)}
 .winter-card strong {margin-top:6px;font-size:clamp(1.04rem,3vw,1.26rem)}
 .winter-card.first-offer > svg,.winter-card.first-offer .eyebrow,.winter-card.first-offer small {color:#3e2a13}

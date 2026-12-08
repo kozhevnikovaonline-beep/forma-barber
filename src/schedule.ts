@@ -41,7 +41,6 @@ export function shiftOn(team: Team, master: string, day: string): Shift | null {
 }
 
 export const overlaps = (a:Interval, b:Interval) => a.start < b.end && a.end > b.start;
-export const isOnlineSlot = ({start}:Pick<Interval,'start'>) => start % (30 * 60_000) === 0;
 
 function lunch(shift: Shift, day:string) {
   return {start:timestamp(day, shift.breakStart), end:timestamp(day, shift.breakEnd)};
@@ -56,7 +55,10 @@ export function enumerateSlots(team:Team, master:string, day:string, duration:nu
   const shift = shiftOn(team,master,day);
   const result: {start:number; end:number; status:'free' | 'busy' | 'past'}[] = [];
   if (!shift) return result;
-  for (let start = timestamp(day,shift.open); start + duration * 60_000 <= timestamp(day,shift.close); start += 15 * 60_000) {
+  const step = 30 * 60_000;
+  const firstStart = Math.ceil(timestamp(day,shift.open) / step) * step;
+  const lastStart = timestamp(day,shift.close) - duration * 60_000;
+  for (let start = firstStart; start <= lastStart; start += step) {
     const end = start + duration * 60_000;
     const interval = {start,end};
     const status = start <= now ? 'past' : !shiftFits(shift,day,interval) || busy.some(item => overlaps(item,interval)) ? 'busy' : 'free';
