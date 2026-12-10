@@ -351,8 +351,8 @@ function booking() {
   const used = spend ? offer.maxBonus : 0;
   const due = offer.price - used;
   const picker = `<section class="panel picker">
-    <label>Филиал<select id="branch">${branches.map(item => '<option value="' + item.id + '" ' + (branch === item.id ? 'selected' : '') + '>' + item.address + '</option>').join('')}</select></label>
-    <label>Услуга<select id="service">${activeServices().map(item => '<option value="' + item.id + '" ' + (service === item.id ? 'selected' : '') + '>' + titleText(item.name) + '</option>').join('')}</select></label>
+    <label>Выбери филиал<select id="branch">${branches.map(item => '<option value="' + item.id + '" ' + (branch === item.id ? 'selected' : '') + '>' + item.address + '</option>').join('')}</select></label>
+    <label>Выбери услугу<select id="service">${activeServices().map(item => '<option value="' + item.id + '" ' + (service === item.id ? 'selected' : '') + '>' + titleText(item.name) + '</option>').join('')}</select></label>
     <fieldset><legend>Мастер</legend>${data.masters.filter(item => item.branch === branch).map(item =>
       `<button class="choice" aria-pressed="${item.id === master}" data-master="${item.id}"><span class="master-label">${masterPhoto(item)}<span><strong>${safe(item.name)}</strong><small>${tiers[item.tier]}</small></span></span><b>${rub(chosenService.prices[item.tier])}</b></button>`).join('')}</fieldset></section>`;
   const freeSlots = slots.filter(slot => slot.status === 'free');
