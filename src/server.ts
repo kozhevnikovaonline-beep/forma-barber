@@ -77,7 +77,7 @@ const publicFiles = new Map([
   ['/hero-interior.webp', 'public/hero-interior.webp'], ['/winter.jpg', 'public/winter.jpg'],
   ['/service-hair.webp', 'public/service-hair.webp'], ['/service-beard.webp', 'public/service-beard.webp'],
   ['/service-combo.webp', 'public/service-combo.webp'], ['/service-machine.webp', 'public/service-machine.webp'],
-  ...['anton','ilya','mark','denis'].map(id => ['/master-' + id + '.webp','public/master-' + id + '.webp'] as const),
+  ...['anton','ilya','mark','denis','stock-1','stock-2','stock-3'].map(id => ['/master-' + id + '.webp','public/master-' + id + '.webp'] as const),
 ]);
 
 const server = createServer(async (req, res) => {

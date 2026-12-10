@@ -148,7 +148,6 @@ select,input:not([type=checkbox]) {min-height:44px;border-radius:10px;border:1px
 .choice b {color:var(--gold);white-space:nowrap}
 .master-label,.visit-master {display:flex;align-items:center;gap:9px;min-width:0}
 .master-photo {display:block;flex:none;width:40px;height:40px;border-radius:50%;object-fit:cover;filter:saturate(.78);background:var(--raised)}
-.master-placeholder {display:grid;place-items:center;color:var(--gold)}
 .visit-master .master-photo {width:28px;height:28px}
 .visit-master {margin-top:5px}
 .summary {display:grid;gap:10px}

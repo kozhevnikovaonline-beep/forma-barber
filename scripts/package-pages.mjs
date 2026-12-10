@@ -10,7 +10,8 @@ for (const source of sources) hash.update(source);
 const revision = '?v=' + hash.digest('hex').slice(0,12);
 await Promise.all([
   ...['style.css','hero-interior.webp','winter.jpg','service-hair.webp','service-beard.webp','service-combo.webp','service-machine.webp',
-    'master-anton.webp','master-ilya.webp','master-mark.webp','master-denis.webp']
+    'master-anton.webp','master-ilya.webp','master-mark.webp','master-denis.webp',
+    'master-stock-1.webp','master-stock-2.webp','master-stock-3.webp']
     .map(file => copyFile('public/' + file, 'pages-dist/' + file)),
   ...modules.map((file,index) => writeFile('pages-dist/' + file,sources[index].replace(/(['"])(\.\/[a-z-]+\.js)\1/g,
     (_,quote,path) => quote + path + revision + quote))),

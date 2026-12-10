@@ -192,11 +192,14 @@ function servicePhoto(item:Service,className:string) {
 }
 
 const masterPhotos = new Set(['anton','ilya','mark','denis']);
+const stockMasterPhotos = ['stock-1','stock-2','stock-3'];
 
 function masterPhoto(master:Master) {
-  return masterPhotos.has(master.id) ? '<img class="master-photo" src="./master-' + master.id +
-    '.webp" alt="" width="40" height="40" decoding="async">' :
-    '<span class="master-photo master-placeholder" aria-hidden="true">' + icon('user') + '</span>';
+  const hasPhoto = masterPhotos.has(master.id);
+  const stockIndex = Array.from(master.id).reduce((sum,char) => sum + char.charCodeAt(0),0) % stockMasterPhotos.length;
+  const photo = hasPhoto ? master.id : stockMasterPhotos[stockIndex];
+  return '<img class="master-photo" src="./master-' + photo +
+    '.webp" alt=""' + (hasPhoto ? '' : ' title="Стоковый портрет"') + ' width="40" height="40" decoding="async">';
 }
 
 function visibleOffers() {

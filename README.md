@@ -107,3 +107,5 @@ npm start
 Стоковые портреты для демонстрационных профилей: [Volodymyr Kozhevnikov](https://unsplash.com/photos/portrait-of-man-with-short-hair-NbXjJOEfNeo), [Alexander Sutton](https://unsplash.com/photos/man-with-short-hair-beard-and-mustache-k3qHyLgkZgM), [Michael Odida](https://unsplash.com/photos/young-man-portrait-in-black-white-u3XflW1cSI8), [Dmitry Reshetnikov](https://unsplash.com/photos/man-with-beard-wearing-black-shirt-outdoors-5Xh7Q-H0x7A).
 
 [Лицензия Unsplash](https://unsplash.com/license) · [Telegram Mini Apps API](https://core.telegram.org/bots/webapps)
+
+Резервные аватарки мастеров: [Venti Views](https://unsplash.com/photos/a-close-up-of-a-man-with-a-beard-DPs27aBIhEw), [Bùi Hoàng Long](https://unsplash.com/photos/a-man-with-a-short-haircut-and-a-shirt-on-yHuHAnVMKJs), [Levi Meir Clancy](https://unsplash.com/photos/a-man-with-a-short-haircut-wearing-a-black-shirt-LkkujLFdv24).
