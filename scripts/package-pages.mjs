@@ -17,7 +17,6 @@ await Promise.all([
 ]);
 const html = (await readFile('public/index.html', 'utf8'))
   .replace('<html lang="ru">', '<html lang="ru" data-demo="pages">')
-  .replace(/^.*telegram\.org\/js\/telegram-web-app\.js.*\r?\n/m, '')
   .replaceAll('="/', '="./')
   .replace(/(\.\/(?:style\.css|client\.js))"/g, '$1' + revision + '"');
 await writeFile('pages-dist/index.html', html);

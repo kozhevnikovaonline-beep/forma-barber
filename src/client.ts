@@ -12,6 +12,7 @@ type NativeButton = {
 };
 type Telegram = {
   initData: string; colorScheme?: string; isFullscreen?: boolean;
+  initDataUnsafe?: {user?:{first_name?:string;last_name?:string}};
   safeAreaInset?: {top: number; bottom: number};
   contentSafeAreaInset?: {top: number; bottom: number};
   ready(): void; expand(): void; requestFullscreen?(): void; disableVerticalSwipes?(): void;
@@ -50,12 +51,16 @@ const tg = (window as Window & {Telegram?: {WebApp?: Telegram}}).Telegram?.WebAp
 const insideTelegram = Boolean(tg?.initData);
 const root = document.querySelector<HTMLDivElement>('#app')!;
 const staticDemo = document.documentElement.dataset.demo === 'pages';
+const demoTelegramUser = staticDemo && insideTelegram ? tg?.initDataUnsafe?.user : undefined;
+const demoTelegramName = [demoTelegramUser?.first_name,demoTelegramUser?.last_name]
+  .filter(part => typeof part === 'string').join(' ').trim().slice(0,100);
 const crm = location.pathname.endsWith('/crm') || (staticDemo && new URLSearchParams(location.search).get('screen') === 'crm');
 const homeUrl = staticDemo ? './' : '/';
 const query = new URLSearchParams(location.search);
 const requested = query.get('screen');
 let screen: Screen = requested === 'booking' || requested === 'profile' ? requested : 'home';
 let data: Bootstrap;
+const profileName = () => demoTelegramName || data.profile.name;
 let date = '';
 let month = '';
 let branch = branches[0].id;
@@ -165,7 +170,7 @@ function header() {
   return '<header class="top"><button class="brand" data-screen="home" aria-label="НЕФОРМАТ, главная"><span class="brand-mark">' + icon('scissors') +
     '</span><span>НЕФОРМАТ<small>БАРБЕРШОП</small></span></button><div class="header-right">' +
     (crm ? '<span class="location">Панель управления</span>' : '<button class="location" data-action="location">' + icon('pin') + 'Москва</button><button class="avatar" data-screen="profile" aria-label="Личный кабинет">' +
-      safe(data.profile.name.slice(0, 1).toUpperCase()) + '</button>') + '</div></header>';
+      safe(profileName().slice(0, 1).toUpperCase()) + '</button>') + '</div></header>';
 }
 
 function serviceCard(item: typeof services[number]) {
@@ -291,7 +296,7 @@ function referralCard() {
 
 function profile() {
   const level = data.profile.visits >= 5 ? 'Постоянный · 10%' : data.profile.visits >= 2 ? 'Свой · 7%' : 'Участник · 5%';
-  return `<section class="page-head compact-heading"><span class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</span><h1>${titleText(data.profile.name)}</h1></section>
+  return `<section class="page-head compact-heading"><span class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</span><h1>${safe(profileName())}</h1></section>
     <div class="profile-benefits">${offerCards()}
       <section class="panel membership"><span class="eyebrow">Бонусы за визиты</span><h2>${data.profile.balance} бонусов</h2><p>${level} · ${data.profile.visits} завершённых визитов</p>
       <small>1 бонус = 1 ₽. Оплачивайте бонусами до 30% визита в любом филиале. Кешбэк начисляется после визита на оплаченную сумму.</small></section>
