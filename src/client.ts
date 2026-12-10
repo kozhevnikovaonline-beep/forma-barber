@@ -112,6 +112,7 @@ const icons: Record<string, string> = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>',
   check: '<path d="m4 12 5 5L20 6"/>',
   chart: '<path d="M4 4v16h16M8 16v-4m4 4V8m4 8v-6m4 6V5"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
 };
 const icon = (name: string) => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>';
 const safe = (value: string) => value.replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char] ?? char));
@@ -166,10 +167,12 @@ function navigation() {
     '<button data-screen="' + id + '" ' + (screen === id ? 'aria-current="page"' : '') + '>' + icon(glyph) + title + '</button>').join('') + '</nav>';
 }
 
-function header() {
-  return '<header class="top"><button class="brand" data-screen="home" aria-label="НЕФОРМАТ, главная"><span class="brand-mark">' + icon('scissors') +
+function header(crmLinks = '', menuOpen = false) {
+  return '<header class="top' + (crm ? ' crm-top' : '') + '"><button class="brand" data-screen="home" aria-label="НЕФОРМАТ, главная"><span class="brand-mark">' + icon('scissors') +
     '</span><span>НЕФОРМАТ<small>БАРБЕРШОП</small></span></button><div class="header-right">' +
-    (crm ? '<span class="location">Панель управления</span>' : '<button class="location" data-action="location">' + icon('pin') + 'Москва</button><button class="avatar" data-screen="profile" aria-label="Личный кабинет">' +
+    (crm ? '<span class="location crm-label">Панель управления</span><details class="crm-mobile-menu"' + (menuOpen ? ' open' : '') +
+      '><summary aria-label="Меню разделов CRM">' + icon('menu') + '</summary><div class="crm-menu-panel">' + crmLinks + '</div></details>' :
+      '<button class="location" data-action="location">' + icon('pin') + 'Москва</button><button class="avatar" data-screen="profile" aria-label="Личный кабинет">' +
       safe(profileName().slice(0, 1).toUpperCase()) + '</button>') + '</div></header>';
 }
 
@@ -430,7 +433,7 @@ function crmContent(section:ReturnType<typeof currentCrmSection>['id']) {
     '</section></div>';
 }
 
-function crmPage() {
+function crmNavigation() {
   const section = currentCrmSection();
   const inMasters = masterSections.includes(section.id);
   const navLinks = visibleCrmSections().filter(item => item.id !== 'load' &&
@@ -440,13 +443,19 @@ function crmPage() {
     return '<a href="#crm-' + item.id + '" ' + (active ? 'aria-current="page"' : '') + '>' +
       icon(grouped ? 'scissors' : item.icon) + (grouped ? 'Мастера' : item.label) + '</a>';
   }).join('');
+  return '<nav aria-label="Разделы CRM">' + navLinks + '</nav>' +
+    (data.demo ? '<a class="crm-exit" href="' + homeUrl + '">Клиентское приложение</a>' : '');
+}
+
+function crmPage(links:string) {
+  const section = currentCrmSection();
+  const inMasters = masterSections.includes(section.id);
   const tabs = inMasters ? '<nav class="crm-master-tabs" aria-label="Работа мастеров">' +
     masterSections.map(id => visibleCrmSections().find(item => item.id === id)).filter(item => item !== undefined)
       .map(item => '<a href="#crm-' + item.id + '" ' + (section.id === item.id ? 'aria-current="page"' : '') + '>' +
         (item.id === 'masters' ? 'Команда' : item.label) + '</a>').join('') + '</nav>' : '';
   return `<div class="crm-layout">
-    <aside class="crm-sidebar"><nav aria-label="Разделы CRM">${navLinks}</nav>
-      ${data.demo ? '<a class="crm-exit" href="' + homeUrl + '">Клиентское приложение</a>' : ''}</aside>
+    <aside class="crm-sidebar">${links}</aside>
     <div class="crm-workspace"><header class="page-head crm-heading"><span class="eyebrow">НЕФОРМАТ CRM${settings ? ' · ' + roleName[settings.access.role] : ''}</span>
       <h1 id="crm-heading" tabindex="-1">${inMasters ? 'Мастера' : section.title}</h1>
       ${section.id === 'appointments' || section.id === 'schedule' ? '<p>Время указано по Москве.</p>' : ''}</header>
@@ -496,9 +505,11 @@ function native() {
 }
 
 function render() {
-  const content = crm ? crmPage() : ({home, services:catalog, booking, profile})[screen]();
+  const links = crm ? crmNavigation() : '';
+  const menuOpen = root.querySelector<HTMLDetailsElement>('.crm-mobile-menu')?.open;
+  const content = crm ? crmPage(links) : ({home, services:catalog, booking, profile})[screen]();
   root.classList.toggle('home-screen', !crm && screen === 'home');
-  root.innerHTML = header() + '<main id="main" class="main ' + (crm ? 'crm-main' : insideTelegram ? 'telegram' : '') + '">' +
+  root.innerHTML = header(links,menuOpen) + '<main id="main" class="main ' + (crm ? 'crm-main' : insideTelegram ? 'telegram' : '') + '">' +
     (crm ? '' : noticeBanner()) +
     content + '</main>' + (crm ? '' : navigation() + toastBanner());
   native();
@@ -836,6 +847,14 @@ const actions: Record<string, () => void> = {
 };
 
 root.addEventListener('click', event => {
+  const target = (event.target as HTMLElement);
+  const menu = root.querySelector<HTMLDetailsElement>('.crm-mobile-menu[open]');
+  if (menu && (!menu.contains(target) || target.closest('.crm-menu-panel a'))) {
+    menu.open = false;
+    if (target.closest('.crm-menu-panel a[href]')?.getAttribute('href') === location.hash) {
+      root.querySelector<HTMLElement>('#crm-heading')?.focus();
+    }
+  }
   const scheduleLink = (event.target as HTMLElement).closest<HTMLAnchorElement>('[data-master-schedule]');
   if (scheduleLink) activeMaster = scheduleLink.dataset.masterSchedule ?? activeMaster;
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
@@ -878,6 +897,13 @@ root.addEventListener('click', event => {
       showToast('Услуга и мастер подставлены. Выберите удобную дату и время');
     }
   }
+});
+root.addEventListener('keydown',event => {
+  if (event.key !== 'Escape') return;
+  const menu = root.querySelector<HTMLDetailsElement>('.crm-mobile-menu[open]');
+  if (!menu) return;
+  menu.open = false;
+  menu.querySelector('summary')?.focus();
 });
 root.addEventListener('change', event => {
   const input = event.target as HTMLInputElement;
@@ -1027,6 +1053,7 @@ window.addEventListener('storage',event => { if (staticDemo && event.key === 'fo
 document.addEventListener('visibilitychange',() => void syncViews());
 window.addEventListener('hashchange',() => {
   if (!crm || !data) return;
+  root.querySelector('.crm-mobile-menu')?.removeAttribute('open');
   render();
   window.scrollTo(0,0);
   root.querySelector<HTMLElement>('#crm-heading')?.focus({preventScroll:true});
